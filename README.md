@@ -42,6 +42,41 @@ python3.11 -m venv .venv
 
 原始碼含 `stt/` 的獨立語音辨識 API 及其依賴清單，不包含模型、語音資料或其他推論服務的部署私有設定。預編譯的 Windows 與 Linux 包都不會自動部署這些 API。
 
+### Linux 原始碼常駐服務
+
+若要用 `screen` 在 Linux 常駐執行，請從公開 Git 倉庫取得 `main`。以 Ubuntu／Debian 為例，安裝 Git、screen、FFmpeg、libopus0，以及 Python 3.11+（含 venv 支援），再執行：
+
+```bash
+sudo apt install git screen ffmpeg libopus0
+git clone https://github.com/Yu-Te-FFG201/201DCBot_AI_sisters_ZH.git DC_sounder
+cd DC_sounder
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+test -e .env || install -m 600 .env.example .env
+```
+
+最後一行只在第一次設定時執行，已有 `.env` 就保留原檔。用編輯器填入**兩組不同的** `MUSIC_BOT_TOKEN`、`VOICE_BOT_TOKEN`，並依上方 Discord Developer Portal 的步驟邀請兩個 Bot。預設用 Edge TTS，操作面板只在 `127.0.0.1:40201` 提供。此模式使用專案內的 `.env` 和 `data/`，與 `bot.desktop` 設定台分開；請勿用相同 Token 同時啟動兩種模式。
+
+```bash
+./BOT_start.sh check
+./BOT_start.sh start
+./BOT_start.sh health
+```
+
+可用 `./BOT_start.sh status` 查看狀態、`./BOT_start.sh logs` 查看日誌，或用 `./BOT_start.sh stop` 停止。
+
+**更新 Linux 原始碼服務**
+
+```bash
+./BOT_start.sh update --check
+./BOT_start.sh update
+```
+
+- `--check` 只比對版本與檔案，不套用程式、不重啟。更新只採用公開倉庫的最新正式 Release，不會降級或同步未發布的 `main` 改動。相同版本不重啟。
+- 更新前做暫存預檢並備份 SQLite，不改 `.env`、Cookie、記憶資料或本機設定。備份存放在專案旁的 `DC_sounder_backups/`（資料夾名稱不同時會加上 `_backups`），不要上傳到 Git。
+- 有本機改動衝突或相依清單變更時，在停機前停止更新。更新只啟停本專案的 Bot；其他 API 不會啟停。若新版未就緒，會嘗試恢復原程式，不覆寫記憶資料。Bot 原本已停止時，更新後仍停著。
+- 此指令只適用透過 `git clone` 取得、有 Git 歷史且用 `BOT_start.sh` 管理的 Linux 原始碼版。GitHub 下載的 ZIP／tar 或舊 Release 若沒有更新指令，請另行 clone `main`。打包版使用下方的啟動更新機制。
+
 ## 選用設定
 
 - **語音**：預設 Edge TTS。也可填自己的 Voice Hub 網址與金鑰。安裝包不包含 Voice Hub 服務、聲線素材或 API 帳號。
@@ -55,7 +90,7 @@ python3.11 -m venv .venv
 
 從 v0.1.1 起，Windows 與 Linux 的打包版會在啟動時查詢本倉庫的最新正式 Release，自動下載對應平台的新版。比對 GitHub 提供的 SHA-256 並通過執行環境檢查後，才啟動新版。新版放在資料目錄的 `updates/` 下，不覆蓋原始程式，不會送出設定或金鑰。如果網路或驗證失敗，就啟動已安裝的版本。
 
-若要開啟目前手上的版本、不自動安裝更新，可加上 `--no-update`。原始碼的啟動方式只在設定台提示有新版，不會替換 Git 工作目錄。已使用 v0.1.0 者須先手動下載 v0.1.1；兩版共用同一份本機設定，不要同時執行。
+若要開啟目前手上的版本、不自動安裝更新，可加上 `--no-update`。以原始碼執行 `bot.desktop` 時，設定台只提示有新版，不會替換 Git 工作目錄。已使用 v0.1.0 者須先手動下載 v0.1.1；兩版共用同一份本機設定，不要同時執行。
 
 Windows 的設定與資料位於 `%LOCALAPPDATA%\DC Sounder`；Linux 使用 `$XDG_DATA_HOME/dc-sounder`，未設定時是 `~/.local/share/dc-sounder`。請保留該目錄以延續設定與記憶，也不要公開其中未加密的設定、Cookie、資料庫或日誌。設定台僅供本機使用。
 
