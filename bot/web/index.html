@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#111418">
+  <title>DC Sounder &#25511;&#21046;&#38754;&#26495;</title>
+  <link rel="icon" type="image/png" href="favicon.png?v=1">
+  <link rel="apple-touch-icon" href="favicon.png?v=1">
+  <link rel="stylesheet" href="app.css?v=10">
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div>
+        <p class="eyebrow">DC SOUNDER</p>
+        <h1>DC Sounder &#25511;&#21046;&#38754;&#26495;</h1>
+      </div>
+      <div class="service-state" id="serviceState" aria-live="polite">
+        <span class="state-dot"></span><span>&#36899;&#32218;&#20013;</span>
+      </div>
+    </header>
+
+    <section class="workspace" aria-labelledby="inputTitle">
+      <div class="field-group">
+        <div class="section-heading">
+          <div>
+            <p class="label">&#20351;&#29992;&#32773;&#21517;&#31281;</p>
+            <p class="hint">&#26371;&#39023;&#31034;&#22312; Discord &#38971;&#36947;&#35338;&#24687;&#19978;&#12290;</p>
+          </div>
+          <span class="counter">32 &#23383;&#20839;</span>
+        </div>
+        <input id="username" type="text" maxlength="32" autocomplete="nickname" placeholder="&#36664;&#20837;&#20351;&#29992;&#32773;&#21517;&#31281;">
+      </div>
+
+      <div class="field-group">
+        <div class="section-heading">
+          <div>
+            <p class="label">Discord &#35486;&#38899;&#38971;&#36947;</p>
+            <p class="hint">&#27231;&#22120;&#20154;&#38656;&#35201;&#20808;&#21152;&#20837;&#35486;&#38899;&#38971;&#36947;&#12290;</p>
+          </div>
+          <button class="refresh" id="refreshButton" type="button">&#37325;&#26032;&#25972;&#29702;</button>
+        </div>
+        <select id="voiceChannel" aria-label="Discord &#35486;&#38899;&#38971;&#36947;"></select>
+      </div>
+
+      <section class="soundboard" aria-label="&#21151;&#33021;&#38754;&#26495;">
+        <div class="module-tabs" role="tablist" aria-label="&#21151;&#33021;&#20998;&#39006;">
+          <button class="module-tab active" id="module-tab-quick" type="button" role="tab" aria-selected="true" aria-controls="module-quick" data-module="quick">&#24555;&#36895;&#35486;&#38899;</button>
+          <button class="module-tab" id="module-tab-music" type="button" role="tab" aria-selected="false" aria-controls="module-music" data-module="music">&#38899;&#27138;</button>
+        </div>
+
+        <div class="module-panel" id="module-quick" role="tabpanel" aria-labelledby="module-tab-quick">
+        <div class="section-heading soundboard-heading">
+          <div>
+            <p class="label" id="soundboardTitle">&#24555;&#36895;&#35486;&#38899;</p>
+            <p class="hint">&#40670;&#19968;&#19979;&#21363;&#26371;&#35731;&#27231;&#22120;&#20154;&#26391;&#35712;&#12290;</p>
+          </div>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="&#24555;&#36895;&#35486;&#38899;&#20998;&#39006;">
+          <button class="tab category-tab active" id="tab-basic" type="button" role="tab" aria-selected="true" aria-controls="panel-basic" data-tab="basic">&#22522;&#26412;</button>
+          <button class="tab category-tab" id="tab-social" type="button" role="tab" aria-selected="false" aria-controls="panel-social" data-tab="social">&#20114;&#21205;</button>
+          <button class="tab category-tab" id="tab-important" type="button" role="tab" aria-selected="false" aria-controls="panel-important" data-tab="important">&#37325;&#35201;</button>
+          <button class="tab category-tab" id="tab-game" type="button" role="tab" aria-selected="false" aria-controls="panel-game" data-tab="game">&#36938;&#25138;</button>
+        </div>
+
+        <div class="quick-panel" id="panel-basic" role="tabpanel" aria-labelledby="tab-basic">
+          <div class="quick-grid">
+            <button class="quick-button" type="button" data-phrase="&#23565;">&#23565;</button>
+            <button class="quick-button" type="button" data-phrase="&#19981;&#23565;">&#19981;&#23565;</button>
+            <button class="quick-button" type="button" data-phrase="&#21487;&#20197;">&#21487;&#20197;</button>
+            <button class="quick-button" type="button" data-phrase="&#19981;&#34892;">&#19981;&#34892;</button>
+            <button class="quick-button" type="button" data-phrase="&#31561;&#19968;&#19979;">&#31561;&#19968;&#19979;</button>
+            <button class="quick-button" type="button" data-phrase="&#20877;&#35498;&#19968;&#27425;">&#20877;&#35498;&#19968;&#27425;</button>
+            <button class="quick-button" type="button" data-phrase="&#25105;&#19981;&#25026;">&#25105;&#19981;&#25026;</button>
+            <button class="quick-button" type="button" data-phrase="&#25105;&#30693;&#36947;&#20102;">&#25105;&#30693;&#36947;&#20102;</button>
+            <button class="quick-button" type="button" data-phrase="&#27794;&#21839;&#38988;">&#27794;&#21839;&#38988;</button>
+          </div>
+        </div>
+
+        <div class="quick-panel" id="panel-social" role="tabpanel" aria-labelledby="tab-social" hidden>
+          <div class="quick-grid">
+            <button class="quick-button" type="button" data-phrase="&#20320;&#22909;">&#20320;&#22909;</button>
+            <button class="quick-button" type="button" data-phrase="&#35613;&#35613;">&#35613;&#35613;</button>
+            <button class="quick-button" type="button" data-phrase="&#25265;&#27465;">&#25265;&#27465;</button>
+            <button class="quick-button" type="button" data-phrase="&#20877;&#35211;">&#20877;&#35211;</button>
+            <button class="quick-button" type="button" data-phrase="&#36319;&#25105;&#20358;">&#36319;&#25105;&#20358;</button>
+            <button class="quick-button" type="button" data-phrase="&#30475;&#36889;&#35041;">&#30475;&#36889;&#35041;</button>
+            <button class="quick-button" type="button" data-phrase="&#25563;&#25105;&#20102;">&#25563;&#25105;&#20102;</button>
+            <button class="quick-button" type="button" data-phrase="&#20320;&#20808;">&#20320;&#20808;</button>
+          </div>
+        </div>
+
+        <div class="quick-panel panel-important" id="panel-important" role="tabpanel" aria-labelledby="tab-important" hidden>
+          <div class="quick-grid">
+            <button class="quick-button" type="button" data-phrase="&#20572;&#27490;">&#20572;&#27490;</button>
+            <button class="quick-button" type="button" data-phrase="&#38656;&#35201;&#24171;&#24537;">&#38656;&#35201;&#24171;&#24537;</button>
+            <button class="quick-button" type="button" data-phrase="&#26377;&#21361;&#38570;">&#26377;&#21361;&#38570;</button>
+            <button class="quick-button" type="button" data-phrase="&#25105;&#19981;&#33298;&#26381;">&#25105;&#19981;&#33298;&#26381;</button>
+            <button class="quick-button" type="button" data-phrase="&#35531;&#19981;&#35201;&#36889;&#27171;">&#35531;&#19981;&#35201;&#36889;&#27171;</button>
+            <button class="quick-button" type="button" data-phrase="&#25105;&#26283;&#26178;&#38626;&#38283;">&#25105;&#26283;&#26178;&#38626;&#38283;</button>
+            <button class="quick-button" type="button" data-phrase="&#25105;&#22238;&#20358;&#20102;">&#25105;&#22238;&#20358;&#20102;</button>
+          </div>
+        </div>
+
+        <div class="quick-panel" id="panel-game" role="tabpanel" aria-labelledby="tab-game" hidden>
+          <div class="quick-grid">
+            <button class="quick-button" type="button" data-phrase="&#19978;">&#19978;</button>
+            <button class="quick-button" type="button" data-phrase="&#19979;">&#19979;</button>
+            <button class="quick-button" type="button" data-phrase="&#24038;">&#24038;</button>
+            <button class="quick-button" type="button" data-phrase="&#21491;">&#21491;</button>
+            <button class="quick-button" type="button" data-phrase="&#21069;&#36914;">&#21069;&#36914;</button>
+            <button class="quick-button" type="button" data-phrase="&#24460;&#36864;">&#24460;&#36864;</button>
+            <button class="quick-button" type="button" data-phrase="&#38598;&#21512;">&#38598;&#21512;</button>
+            <button class="quick-button" type="button" data-phrase="&#20998;&#25955;">&#20998;&#25955;</button>
+            <button class="quick-button" type="button" data-phrase="&#36914;&#25915;">&#36914;&#25915;</button>
+            <button class="quick-button" type="button" data-phrase="&#38450;&#23432;">&#38450;&#23432;</button>
+            <button class="quick-button" type="button" data-phrase="&#25764;&#36864;">&#25764;&#36864;</button>
+            <button class="quick-button" type="button" data-phrase="&#25973;&#20154;&#22312;&#36889;&#35041;">&#25973;&#20154;&#22312;&#36889;&#35041;</button>
+            <button class="quick-button" type="button" data-phrase="&#38656;&#35201;&#27835;&#30274;">&#38656;&#35201;&#27835;&#30274;</button>
+            <button class="quick-button" type="button" data-phrase="&#20570;&#24471;&#22909;">&#20570;&#24471;&#22909;</button>
+          </div>
+        </div>
+
+        </div>
+
+        <div class="module-panel music-panel" id="module-music" role="tabpanel" aria-labelledby="module-tab-music" hidden>
+          <div class="music-overview">
+            <div>
+              <p class="music-kicker">&#29694;&#22312;&#25773;&#25918;</p>
+              <p class="music-current" id="musicCurrent">&#30446;&#21069;&#27794;&#26377;&#25773;&#25918;&#26354;&#30446;</p>
+            </div>
+            <span class="music-state" id="musicPlaybackState">&#38290;&#32622;</span>
+          </div>
+
+          <div class="music-controls" aria-label="&#38899;&#27138;&#25773;&#25918;&#25511;&#21046;">
+            <button class="music-icon-button" id="musicToggle" type="button" title="&#25773;&#25918;&#25110;&#26283;&#20572;" aria-label="&#25773;&#25918;&#25110;&#26283;&#20572;">&#9199;</button>
+            <button class="music-icon-button" id="musicRepeat" type="button" title="&#37325;&#35079;&#25773;&#25918;&#30446;&#21069;&#26354;&#30446;" aria-label="&#37325;&#35079;&#25773;&#25918;&#30446;&#21069;&#26354;&#30446;" aria-pressed="false">&#8635;</button>
+            <button class="music-icon-button" id="musicSkip" type="button" title="&#19979;&#19968;&#39318;" aria-label="&#19979;&#19968;&#39318;">&#9197;</button>
+            <button class="music-icon-button danger" id="musicStop" type="button" title="&#20572;&#27490;&#20006;&#28165;&#31354;&#25773;&#25918;&#28165;&#21934;" aria-label="&#20572;&#27490;&#20006;&#28165;&#31354;&#25773;&#25918;&#28165;&#21934;">&#9209;</button>
+            <button class="secondary music-refresh" id="musicRefresh" type="button">&#26356;&#26032;&#25773;&#25918;&#28165;&#21934;</button>
+          </div>
+
+          <div class="music-volume">
+            <label for="musicVolume">&#38899;&#37327;</label>
+            <button class="music-volume-lock" id="musicVolumeUnlock" type="button" title="&#35299;&#37782;&#19968;&#27425;&#38899;&#37327;&#35519;&#25972;" aria-label="&#35299;&#37782;&#19968;&#27425;&#38899;&#37327;&#35519;&#25972;" aria-pressed="false">&#128274;</button>
+            <input id="musicVolume" type="range" min="0" max="100" step="1" value="10" disabled>
+            <output id="musicVolumeValue" for="musicVolume">10%</output>
+          </div>
+
+          <div class="music-queue-section">
+            <div class="music-queue-heading">
+              <p class="label">&#25773;&#25918;&#28165;&#21934;</p>
+              <span class="counter" id="musicQueueCount">0 &#39318;</span>
+            </div>
+            <ol class="music-queue" id="musicQueue">
+              <li class="music-empty">&#25773;&#25918;&#28165;&#21934;&#26159;&#31354;&#30340;</li>
+            </ol>
+          </div>
+
+
+          <div class="music-query-row">
+            <label class="sr-only" for="musicQuery">YouTube/Bilibili &#32178;&#22336;&#25110;&#25628;&#23563;&#25991;&#23383;</label>
+            <input id="musicQuery" type="text" maxlength="2000" autocomplete="off" placeholder="&#36028;&#19978; YouTube/Bilibili &#32178;&#22336;&#25110;&#36664;&#20837;&#25628;&#23563;&#25991;&#23383;">
+            <button class="primary" id="musicPlayButton" type="button">&#21152;&#20837;&#25773;&#25918;&#28165;&#21934;</button>
+          </div>
+          <p class="music-notice" id="musicNotice" aria-live="polite">&#27491;&#22312;&#36617;&#20837;&#25773;&#25918;&#29376;&#24907;&#12290;</p>
+        </div>
+      </section>
+
+      <div class="field-group text-group">
+        <div class="section-heading">
+          <div>
+            <p class="label" id="inputTitle">&#33258;&#30001;&#25991;&#23383;</p>
+            <p class="hint">&#36664;&#20837;&#20219;&#20309;&#24819;&#35731;&#27231;&#22120;&#20154;&#35498;&#20986;&#30340;&#20839;&#23481;&#12290;</p>
+          </div>
+          <span class="counter"><span id="charCount">0</span>/<span id="charLimit">500</span></span>
+        </div>
+        <textarea id="ttsText" rows="6" maxlength="500" placeholder="&#36664;&#20837;&#24819;&#35731;&#27231;&#22120;&#20154;&#35498;&#20986;&#30340;&#20839;&#23481;..."></textarea>
+      </div>
+
+      <div class="actions">
+        <button class="primary" id="speakButton" type="button">&#35731;&#27231;&#22120;&#20154;&#35498;&#35441;</button>
+      </div>
+    </section>
+
+    <section class="result" aria-labelledby="resultTitle">
+      <p class="label" id="resultTitle">&#22519;&#34892;&#29376;&#24907;</p>
+      <p class="status-copy" id="statusText" aria-live="polite">&#31561;&#24453;&#36664;&#20837;&#25991;&#23383;</p>
+    </section>
+  </main>
+  <script src="app.js?v=10" defer></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+discord.py[voice]>=2.4.0
+python-dotenv>=1.0.1
+yt-dlp[default]>=2026.11.23
+edge-tts>=6.1.12
+gTTS>=2.5.4
+deep-translator>=1.11.4
+Babel>=2.17.0
+-r requirements-voice-receive.txt
+httpx>=0.27.2
+aiohttp>=3.9.5
+numpy>=1.26,<3
+onnxruntime>=1.18,<2
+tokenizers>=0.20,<0.22
+soxr>=0.5,<2
+tzdata; sys_platform == "win32"
+
+# Optional local/GPU features. Install these when you want CUDA TTS/translation:
+# TTS>=0.22.0
+# torch --index-url https://download.pytorch.org/whl/cu121
+# transformers>=4.44.0
+# sentencepiece>=0.2.0
+# sacremoses>=0.1.1
+
+# Bounded static emoji/sticker decoding (no network on message path).
+Pillow>=12,<13

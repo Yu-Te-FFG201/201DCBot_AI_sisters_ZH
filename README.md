@@ -2,14 +2,45 @@
 
 繁體中文 Discord 雙 Bot 桌面測試版。透過本機網頁設定音樂、語音、動態語音房和選用的 Gemini 聊天。
 
-**[前往 GitHub Releases 下載 Windows x64 版](https://github.com/Yu-Te-FFG201/201DCBot_AI_sisters_ZH/releases/latest)**
+**[前往 GitHub Releases 下載 Windows x64、Linux x86-64 或原始碼](https://github.com/Yu-Te-FFG201/201DCBot_AI_sisters_ZH/releases/latest)**
 
 ## 安裝與啟動
+
+### Windows x64
 
 1. 下載 `DC-Sounder-版本-windows-x64.zip` 並完整解壓。保留 `DC-Sounder.exe` 旁的 `_internal/`。不必另外安裝 Python。
 2. 安裝 FFmpeg，確認 `ffmpeg` 可從命令列執行。YouTube 的部分影片可能另需 yt-dlp 支援的 [JavaScript 執行環境](https://github.com/yt-dlp/yt-dlp/wiki/EJS)。
 3. 在 [Discord Developer Portal](https://discord.com/developers/applications) 建立並邀請兩個 Bot。需要發話、加入語音或管理頻道時，給予相應權限。語音 Bot 須啟用 Message Content Intent；若開啟 U2501 的 AI 聊天，音樂／管理 Bot 也要啟用。
 4. 開啟 `DC-Sounder.exe`，在自動開啟的本機設定台輸入兩組 Bot Token，儲存並啟動。不要在兩台電腦同時使用相同 Token。
+
+### Linux x86-64
+
+在 Ubuntu 22.04 x86-64（glibc 2.35）建置及驗證。Alpine、ARM 與較舊的發行版不在本二進位包的支援範圍。保留 `DC-Sounder` 旁的 `_internal/`，不必另外安裝 Python。
+
+```bash
+sudo apt install ffmpeg libopus0
+tar -xzf DC-Sounder-0.1.0-linux-x86_64.tar.gz
+cd DC-Sounder
+./DC-Sounder
+```
+
+有桌面時會自動開啟與 Windows 相同的本機設定台。沒有桌面時執行 `./DC-Sounder --no-browser`，使用終端機顯示的完整網址（含工作階段字串）。透過 SSH 遠端操作，可用本機 SSH 轉送 `40211` 設定台及選用的 `40201` 操作面板；不要把這兩個埠直接公開。第一次使用和 Windows 一樣，需要建立兩台 Discord Bot 並設定權限。
+
+### 從原始碼執行
+
+`main` 提供 DCBOT 原始碼。要取得和 `v0.1.0` 對應的原始碼，請從 Release 下載 `DC-Sounder-0.1.0-source.tar.gz`。
+
+使用 Python 3.11、Git 和 FFmpeg，在專案目錄建立虛擬環境，安裝 `requirements.txt` 後執行 `bot.desktop`。下例為 Linux；Windows 請使用 `.venv\Scripts\python.exe`。
+
+```bash
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m bot.desktop
+```
+
+也可由原始碼建置本機二進位包：另安裝 PyInstaller 6.22.3，執行 `python deploy/build_desktop.py --public`，再執行 `python deploy/package_public_desktop.py`。要在各自的作業系統建置，產物位於 `dist/desktop/`。
+
+原始碼含 `stt/` 的獨立語音辨識 API 及其依賴清單，不包含模型、語音資料或其他推論服務的部署私有設定。預編譯的 Windows 與 Linux 包都不會自動部署這些 API。
 
 ## 選用設定
 
@@ -17,12 +48,12 @@
 - **AI 聊天**：預設關閉。啟用後填自己的 Gemini 金鑰，可每行填一組。I401 與 U2501 的角色提示詞分別可編輯、恢復預設；U2501 聊天另外開關。
 - **音樂 Cookie**：可填私人的 Netscape `cookies.txt` 本機路徑，留空即未登入。不建議分享 Cookie 檔。
 - **動態語音房**：雙 Bot 就緒後可讀取 Discord 頻道，選入口、分類與房名；無入口即停用。修改設定後重新啟動 Bot。
-- **本機模型**：BGE 記憶搜尋可選裝。Whisper、本地翻譯與 GPT-SoVITS 等推論服務不包含在這份 Windows 安裝包內。
+- **本機模型**：BGE 記憶搜尋可選裝。Whisper、本地翻譯與 GPT-SoVITS 等推論服務不包含在 Windows 或 Linux 安裝包內。
 
 ## 更新與資料
 
 設定台啟動時查詢本公開倉庫的最新 Release。檢查失敗不影響啟動，不會傳送金鑰或自動執行安裝檔。更新時，停止舊版 Bot，再解壓新版到另一個資料夾執行。
 
-Windows 設定與資料預設位於 `%LOCALAPPDATA%\DC Sounder`，不在程式資料夾。請保留該目錄以延續設定與記憶，也不要公開其中未加密的設定、Cookie、資料庫或日誌。設定台僅供本機使用。
+Windows 的設定與資料位於 `%LOCALAPPDATA%\DC Sounder`；Linux 使用 `$XDG_DATA_HOME/dc-sounder`，未設定時是 `~/.local/share/dc-sounder`。請保留該目錄以延續設定與記憶，也不要公開其中未加密的設定、Cookie、資料庫或日誌。設定台僅供本機使用。
 
-這是未簽章的測試版，附 SHA-256 可供核對；它不提供對執行檔的程式碼簽章。第三方授權及通知見下載包內的 `third-party-notices/`。目前本倉庫提供下載與文件，不含正式部署的原始碼歷史。
+這是未簽章的測試版，附 SHA-256 可供核對。第三方授權及通知見下載包內的 `third-party-notices/`。公開內容不含正式部署的 Git 歷史、個人設定、Cookie、資料庫、記錄、模型或角色音訊。公開原始碼不代表已選定專案的開源授權。

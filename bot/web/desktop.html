@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DC Sounder | 本機控制台</title>
+  <link rel="stylesheet" href="/desktop.css">
+  <script defer src="/desktop.js"></script>
+</head>
+<body>
+  <header>
+    <div class="shell header-row">
+      <a href="/" class="brand" aria-label="DC Sounder">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 10v4m4-8v12m6-15v18m6-15v12m4-8v4"/></svg>
+        DC Sounder
+      </a>
+      <span class="host">本機控制台</span>
+    </div>
+  </header>
+  <main class="shell">
+    <p id="locked" role="alert" hidden>本機工作階段已鎖定。請從啟動程式開啟控制台。</p>
+    <div id="dashboard" hidden>
+      <div class="heading">
+        <div><h1>機器人設定</h1><div id="state" data-state="stopped" role="status">未啟動</div></div>
+        <div class="actions">
+          <a id="operations" class="button" target="_blank" rel="noopener" hidden>開啟操作面板</a>
+          <button id="stop" type="button" disabled>停止</button>
+          <button id="start" type="button" class="primary" disabled>啟動 Bot</button>
+        </div>
+      </div>
+      <div class="release-row muted"><span id="release-status" role="status"></span><a id="release-link" target="_blank" rel="noopener" hidden>查看新版下載</a></div>
+      <form id="settings">
+        <section aria-labelledby="discord">
+          <div class="section-title"><h2 id="discord">Discord</h2><a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Developer Portal ↗</a></div>
+          <div class="fields">
+            <label>音樂／管理 Bot Token<input type="password" id="music_token" autocomplete="new-password" maxlength="1024"></label>
+            <label>語音 Bot Token<input type="password" id="voice_token" autocomplete="new-password" maxlength="1024"></label>
+          </div>
+        </section>
+        <section aria-labelledby="music-title">
+          <div class="section-title"><h2 id="music-title">音樂</h2><span id="cookie-state" class="muted">未登入</span></div>
+          <label>cookies.txt 路徑（選填）<input id="cookies_file" type="text" autocomplete="off" spellcheck="false" maxlength="4096" placeholder="本機完整路徑"></label>
+        </section>
+        <section aria-labelledby="dynamic-title">
+          <div class="section-title"><div><h2 id="dynamic-title">動態語音房</h2><span id="dynamic-state" class="muted" role="status">未設定入口</span></div><button id="read-channels" type="button" disabled>讀取 Discord 頻道</button></div>
+          <div id="channel-picker" hidden>
+            <label>Discord 伺服器<select id="dynamic-guild"></select></label>
+            <div class="fields secondary">
+              <label>入口語音頻道<select id="dynamic-trigger"></select></label>
+              <label>房間分類<select id="dynamic-category"></select></label>
+            </div>
+          </div>
+          <details id="manual-channels" class="secondary">
+            <summary>手動設定頻道 ID</summary>
+            <div class="fields secondary">
+              <label>入口頻道 ID<input id="dynamic_voice_trigger_channel_id" inputmode="numeric" pattern="[0-9]*" maxlength="20" placeholder="留空停用"></label>
+              <label>分類 ID<input id="dynamic_voice_category_id" inputmode="numeric" pattern="[0-9]*" maxlength="20" placeholder="留空沿用入口分類"></label>
+            </div>
+          </details>
+          <label class="secondary">房間名稱樣板<input id="dynamic_voice_name_template" maxlength="100" required></label>
+          <span class="muted">{display_name}　{name}　{id}</span>
+        </section>
+        <section aria-labelledby="voice">
+          <div class="section-title"><h2 id="voice">語音</h2></div>
+          <div class="fields">
+            <label>TTS 後端<select id="tts"><option value="edge">Edge TTS</option><option value="hub">Voice Hub</option></select></label>
+            <label>操作面板連接埠<input id="panel_port" type="number" min="1024" max="65535" value="40201" required></label>
+          </div>
+          <div id="hub-fields" class="fields secondary" hidden>
+            <label>Voice Hub 網址<input type="url" id="hub_url" placeholder="https://example.com/tts-hub" maxlength="1024"></label>
+            <label>Voice Hub 金鑰<input type="password" id="hub_key" autocomplete="new-password" maxlength="1024"></label>
+          </div>
+          <div id="hub-actions" class="actions secondary" hidden><button id="verify-hub" type="button">測試 Voice Hub</button></div>
+        </section>
+        <section aria-labelledby="ai-title">
+          <div class="section-title"><h2 id="ai-title">AI 聊天</h2><label class="check"><input type="checkbox" id="ai">啟用 Gemini</label></div>
+          <div id="ai-fields" hidden>
+            <label>Gemini API 金鑰 <span id="key-count"></span><textarea id="gemini" class="secret" rows="3" autocomplete="off" spellcheck="false" placeholder="每行一組金鑰" maxlength="5200"></textarea></label>
+            <div class="actions secondary"><button id="clear-gemini" type="button">清除金鑰</button></div>
+            <label class="check secondary"><input type="checkbox" id="u2501_ai">啟用 U2501 的 AI 聊天</label>
+            <div class="fields prompt-fields">
+              <div><label>I401 提示詞<textarea id="i401_prompt" rows="7" maxlength="5000"></textarea></label><button type="button" class="secondary" data-reset-prompt="i401_prompt">恢復 I401 預設</button></div>
+              <div><label>U2501 提示詞<textarea id="u2501_prompt" rows="7" maxlength="5000"></textarea></label><button type="button" class="secondary" data-reset-prompt="u2501_prompt">恢復 U2501 預設</button></div>
+            </div>
+          </div>
+        </section>
+        <section aria-labelledby="model-title">
+          <div class="section-title"><h2 id="model-title">本機模型</h2></div>
+          <div class="model-row">
+            <div><strong>BGE-small-zh</strong><span class="muted">記憶搜尋 · CPU</span></div>
+            <div class="actions"><span class="muted" id="model-state" role="status">未安裝</span><button id="install" type="button">安裝模型</button></div>
+          </div>
+        </section>
+        <div class="footer-actions"><output id="message" role="status" aria-live="polite"></output><button type="submit" class="primary">儲存設定</button></div>
+      </form>
+    </div>
+  </main>
+</body>
+</html>

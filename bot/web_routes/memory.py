@@ -1,0 +1,51 @@
+"""Memory inspection HTTP adapter; no write operations are exposed."""
+import sqlite3
+from aiohttp import web
+from bot.services.chat_identity import IDENTITIES
+from bot.application.memory_catalog import TABLES
+from bot.runtime.workers import run_blocking, WorkerBusyError, WorkerClosedError
+
+class MemoryRoutes:
+    def __init__(self, inspector, *, static_dir):
+        self.inspector = inspector
+        self.static_dir = static_dir
+
+    async def page(self, request):
+        return web.FileResponse(self.static_dir / 'memory.html', headers={'Cache-Control': 'no-store'})
+
+    async def script(self, request):
+        return web.FileResponse(self.static_dir / 'memory.js', headers={'Cache-Control': 'no-store'})
+
+    async def styles(self, request):
+        return web.FileResponse(self.static_dir / 'memory.css', headers={'Cache-Control': 'no-store'})
+
+    async def data(self, request):
+        try:
+            role = request.query.get('bot', 'i401')
+            if role not in self.inspector.sources or role not in IDENTITIES:
+                raise ValueError('未知機器人')
+            selected_bot, database = self.inspector.sources[role]
+            table = request.query.get('table', '')
+            if table and table not in TABLES:
+                raise ValueError('未知資料分類')
+            page = max(1, int(request.query.get('page', '1')))
+            search = request.query.get('q', '')[:200]
+            guild = request.query.get('guild', '')
+            user = request.query.get('user', '')
+            result = await run_blocking('inspection', self.inspector.read, table, page, search, guild, user, database=database)
+            result['bot'] = {'key': role, 'name': IDENTITIES[role].name}
+            result['bots'] = [{'key': key, 'name': IDENTITIES[key].name} for key in self.inspector.sources if key in IDENTITIES]
+            result['shared_catalog'] = self.inspector.shared_database is not None
+            result['shared_people'] = self.inspector.people_database is not None
+            # Resolve cached Discord entities on the bot's own event loop.
+            result['entities'] = {}
+            for g in getattr(selected_bot, 'guilds', []):
+                result['entities'][str(g.id)] = g.name
+                for entity in [*g.channels, *g.members]:
+                    result['entities'][str(entity.id)] = getattr(entity, 'display_name', entity.name)
+            return web.json_response(result, headers={'Cache-Control': 'no-store'})
+        except ValueError as exc:
+            return web.json_response({'error': str(exc)}, status=400, headers={'Cache-Control': 'no-store'})
+        except (sqlite3.Error, WorkerBusyError, WorkerClosedError):
+            return web.json_response({'error': '資料庫暫時無法讀取，請稍後重試。'}, status=503,
+                                     headers={'Cache-Control': 'no-store'})

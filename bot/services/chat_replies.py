@@ -1,0 +1,371 @@
+"""Coordinate direct replies without owning Discord command metadata or stores."""
+from __future__ import annotations
+
+import logging
+from types import SimpleNamespace
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from bot.services.bot_contacts import addressed_bot_text
+from bot.services.chat_config import CHAT_BUBBLE_SEPARATOR, CHAT_IMAGE_HIGH
+from bot.services.chat_text import (
+    chat_bubbles,
+    eligible_watch_profile_text,
+    requested_watch_profile,
+    user_turn,
+    voice_watch_occupied,
+)
+from bot.services.delivered_history import delivered_history
+from bot.services.person_identity import introduced_name
+from bot.services.reply_reference import referenced_turn
+from bot.services.round_runtime import round_work, timed_call, timed_send
+from bot.services.sticker_catalog import asset_refs
+
+LOGGER = logging.getLogger(__name__)
+
+
+class ChatReplies:
+    def __init__(self, chat, *, logger=LOGGER):
+        self.chat = chat
+        self.logger = logger
+
+    async def reply_to_bot(self, message: discord.Message) -> None:
+        router = getattr(self.chat.bot, 'twin_router', None)
+        if router is not None and message.author.id in {
+            getattr(peer.user, 'id', None) for peer in router.bots.values()
+        }:
+            # Only the explicit consultation controller may invite a sister Bot.
+            return
+        addressed = addressed_bot_text(message, self.chat.bot.user.id, identity=self.chat.identity)
+        if addressed is None:
+            return
+        prompt, mentioned = addressed
+        if len(prompt) > 1000:
+            prompt = prompt[:790] + "\n（中間省略）\n" + prompt[-190:]
+        session = (message.channel.id, message.author.id)
+        server_session = (message.guild.id, message.author.id)
+        if session in self.chat.pending or server_session in self.chat.server_pending:
+            return
+        if not self.chat.bot_contacts.reserve(message.guild.id, message.channel.id, message.id):
+            return
+        self.chat.pending.add(session)
+        self.chat.server_pending.add(server_session)
+        try:
+            image = None
+            if mentioned:
+                attachment = await self.chat.chat_image_attachment(message)
+                if attachment is not None:
+                    image = await self.chat.read_chat_image(attachment)
+            if not prompt:
+                prompt = "簡短說明這張圖片的內容。" if image is not None else "你好，簡短打個招呼。"
+            async with message.channel.typing():
+                context = await self.chat.explicit_chat_context(
+                    message.guild.id, message.channel, message.author.id, message, selection_prompt=prompt,
+                )
+                context += "\n目前發話者是其他機器人的自動訊息。只回覆對話，不宣稱已改設定、人格、額度或長期記憶；需要管理操作時請真人使用指令。"
+                request = await self.chat.event_request(
+                    message.guild.id, message.channel.id, message.id, prompt, can_learn=False,
+                )
+                history = self.chat.current_chat_history(message.author, message.channel) if getattr(message.author, "guild", None) is message.guild else []
+                answer, history = await self.chat.answer(
+                    user_turn(message.author, prompt), history, context, request,
+                    image=image, high_resolution=bool(CHAT_IMAGE_HIGH.search(prompt)),
+                )
+            # Automated callers receive one message; no mention ping, second bubble,
+            # voice playback, personal learning or familiarity farming.
+            reply = await timed_send(message.reply,
+                answer.replace(CHAT_BUBBLE_SEPARATOR, "\n"), allowed_mentions=discord.AllowedMentions.none(),
+            )
+            if history is not None:
+                self.chat.remember_reply(reply.id, *session, history, guild_id=message.guild.id,indexable=False)
+        except (discord.HTTPException, ValueError, OSError, TimeoutError) as exc:
+            self.logger.warning("Unable to handle automated caller in %s: %s", message.channel.id, type(exc).__name__)
+        finally:
+            self.chat.pending.discard(session)
+            self.chat.server_pending.discard(server_session)
+
+    async def on_message(self, message: discord.Message) -> None:
+        with round_work(self.chat.identity.key,message.id,message.channel.id,message.author,
+                        received_at=message.created_at.timestamp() if getattr(message,"created_at",None) else None):
+            bot_user = self.chat.bot.user
+            if bot_user is None or message.guild is None:
+                return
+            if message.author.id == bot_user.id:
+                self.chat.participation.observe(message)
+                return
+            if message.author.bot or message.webhook_id:
+                if message.type in (discord.MessageType.default, discord.MessageType.reply):
+                    await self.chat.reply_to_bot(message)
+                return
+            if (
+                isinstance(message.channel, discord.VoiceChannel)
+                and message.channel.id in self.chat.proactive_channels
+                and voice_watch_occupied(message.channel)
+            ):
+                self.chat.reset_idle_voice_watch(message.channel)
+            if message.type not in (discord.MessageType.default, discord.MessageType.reply):
+                return
+
+            # Any new human turn can interrupt a pending second bubble, including
+            # turns addressed to the sister or another person. This is delivery
+            # bookkeeping, not permission to learn from another recipient's turn.
+            channel_id = message.channel.id
+            self.chat.latest_human_by_channel[channel_id] = max(message.id,self.chat.latest_human_by_channel.get(channel_id,0))
+            router = getattr(self.chat.bot, 'twin_router', None)
+            route = await timed_call('recipient',router.route,message) if router is not None else None
+            if route is not None and route.addressed and not route.includes(self.chat.identity.key):
+                # A literal introduction replying to a human is passive identity
+                # evidence, even though that reply does not invite us to answer.
+                # Explicit requests to the sister remain fully isolated.
+                if (route.target == 'other' and route.source == 'reference'
+                        and introduced_name(message.content) is not None):
+                    introduction = await referenced_turn(message, message.content)
+                    self.chat.identities.observe(message, message.content, introduction)
+                # Do not observe assets, names, events or memories addressed to her sister.
+                self.chat.participation.observe(message)
+                self.chat.cancel_watch_batch((message.channel.id, message.author.id))
+                return
+            self.chat.assets.observe(message)
+            self.chat.participation.observe(message)
+            reference = message.reference
+            previous = (
+                self.chat.replied_chat_history(reference.message_id, channel_id, message.author)
+                if reference and reference.message_id is not None else None
+            )
+            mentioned = bot_user.id in message.raw_mentions
+            prompt = message.content.replace(f"<@{bot_user.id}>", "").replace(f"<@!{bot_user.id}>", "").strip()
+            alias = self.chat.identity.call_prefix.match(prompt) if not mentioned else None
+            if alias:
+                prompt = prompt[alias.end():]
+            if reference:
+                introduction = await referenced_turn(message,prompt)
+                self.chat.identities.observe(message,prompt,introduction)
+            replied_401 = await self.chat.replied_401_message(message) if reference else None
+            if route is not None:
+                addressed = route.includes(self.chat.identity.key)
+            else:
+                addressed = (mentioned or alias is not None or self.chat.identity.name_mention.search(prompt) is not None
+                             or replied_401 is not None)
+            profile = requested_watch_profile(prompt) if mentioned else None
+            if profile and isinstance(message.channel, (discord.TextChannel, discord.VoiceChannel)):
+                await self.chat.apply_watch_profile(message, profile)
+                return
+            invite = self.chat.voice_invites.get(message.guild.id)
+            invited_owner = bool(invite and invite.ready and invite.channel_id == channel_id and invite.owner_id == message.author.id)
+            if prompt.startswith(("記住：", "記住:")) and (addressed or previous is not None or invited_owner):
+                result = self.chat.remember(message.guild.id, message.author.id, prompt[3:])
+                await timed_send(message.reply,result, allowed_mentions=discord.AllowedMentions.none())
+                return
+            if not addressed and previous is None:
+                await self.chat.maybe_reply_proactively(message)
+                return
+
+            self.chat.cancel_watch_batch((channel_id, message.author.id))
+            if self.chat.message_cooldown.update_rate_limit(message):
+                return
+            no_mentions = discord.AllowedMentions.none()
+            if len(prompt) > 1000:
+                await timed_send(message.reply,"每次最多輸入 1000 個字元，縮短一點再送出。", allowed_mentions=no_mentions)
+                return
+
+            session = (channel_id, message.author.id)
+            server_session = (message.guild.id, message.author.id)
+            if session in self.chat.pending or server_session in self.chat.server_pending:
+                await timed_send(message.reply,"上一句還在回覆中，稍等一下再接著說。", allowed_mentions=no_mentions)
+                return
+            self.chat.pending.add(session)
+            self.chat.server_pending.add(server_session)
+            try:
+                if addressed:
+                    music_result = await self.chat.music_requests.execute(message.author, message.channel, message.id, prompt)
+                    if music_result is not None:
+                        await timed_send(message.reply,music_result, allowed_mentions=no_mentions,
+                                            view=self.chat.speech_view(message.author))
+                        return
+                image = None
+                if mentioned:
+                    try:
+                        attachment = await self.chat.chat_image_attachment(message)
+                        if attachment is not None:
+                            image = await self.chat.read_chat_image(attachment)
+                    except ValueError as exc:
+                        await timed_send(message.reply,str(exc), allowed_mentions=no_mentions)
+                        return
+                    except (discord.HTTPException, OSError, TimeoutError):
+                        await timed_send(message.reply,"這次沒能讀取圖片或原訊息，請重新貼圖並標註我。", allowed_mentions=no_mentions)
+                        return
+                if not prompt and not asset_refs(message):
+                    if image is None:
+                        greeting = "我在。你想聊什麼？"
+                        view = self.chat.speech_view(message.author)
+                        reply = await timed_send(message.reply,greeting, allowed_mentions=no_mentions, view=view)
+                        self.chat.remember_reply(reply.id, channel_id, message.author.id, previous or [], guild_id=message.guild.id, make_current=False)
+                        self.chat.start_speech(view, message.channel, greeting)
+                        return
+                    prompt = "簡短說明這張圖片的內容。"
+                async with message.channel.typing():
+                    # The shared router has already determined the recipient. A
+                    # second full local judgment cannot change this direct answer,
+                    # and makes both sisters queue behind the same CPU slot.
+                    if route is None:
+                        await self.chat.understand_direct_chat(message,prompt)
+                    if image is None:
+                        self.chat.capture_local_event(message.guild.id, channel_id, message.id, prompt, direct=True)
+                    experience_sources = {}
+                    visual_refs = []
+                    personal_snapshot = {}
+                    context = await self.chat.explicit_chat_context(
+                        message.guild.id, message.channel, message.author.id, message, selection_prompt=prompt,
+                        include_personal_memories=image is not None, evidence=experience_sources, visual_refs=visual_refs,
+                        member=message.author,personal_snapshot=personal_snapshot,
+                    )
+                    context += self.chat.direct_reference_context(message)
+                    context += self.chat.direct_context.pop((channel_id,message.id),'')
+                    event_request = await self.chat.event_request(
+                        message.guild.id, channel_id, message.id, prompt,
+                        can_learn=image is None,
+                    )
+                    event_request.visual_refs = visual_refs
+                    self.chat.enable_sibling_consultation(event_request, message.author, message.channel, image=image)
+                    event_request.persona_user_id = message.author.id
+                    if image is None:
+                        self.chat.prepare_auto_memory(event_request, message.author.id,member=message.author,destination=message.channel)
+                        await self.chat.prepare_experiences(event_request,message.author,message.channel,experience_sources)
+                    elif not event_request.recall_enabled:
+                        await self.chat.recall.prepare(event_request,message.author,message.channel)
+                    if image is not None and personal_snapshot:
+                        self.chat.bind_long_memory(event_request,message.author,personal_snapshot)
+                    event_request.classify_watch_profile = (
+                        mentioned and image is None
+                        and isinstance(message.channel, (discord.TextChannel, discord.VoiceChannel))
+                        and eligible_watch_profile_text(prompt)
+                    )
+                    input_history = previous if previous is not None else self.chat.current_chat_history(message.author, message.channel)
+                    turn = self.chat.assets.stamp(await referenced_turn(message, prompt),message)
+                    answer, history = await self.chat.answer(
+                        turn, input_history, context, event_request,
+                        image=image, high_resolution=bool(CHAT_IMAGE_HIGH.search(prompt)),
+                    )
+                if event_request.requested_profile is not None:
+                    await self.chat.apply_watch_profile(message, event_request.requested_profile)
+                    return
+                view = self.chat.speech_view(message.author) if history is not None else None
+                first, tail = chat_bubbles(answer)
+                reply = await timed_send(message.reply,first, allowed_mentions=no_mentions, view=view)
+                if history is None:
+                    self.chat.status_replies.record(reply.id,message.guild.id,channel_id,message.author.id,message.id,answer,
+                                               [*input_history,turn])
+                if history is not None:
+                    self.chat.local_judge.record_control(message.guild.id,channel_id,message.id,'sent')
+                    self.chat.remember_reply(reply.id, channel_id, message.author.id, delivered_history(history,first), guild_id=message.guild.id)
+                    second = await self.chat.send_chat_tail(reply, tail)
+                    if second:
+                        self.chat.amend_delivered_history(reply.id,channel_id,message.author.id,history,guild_id=message.guild.id)
+                        self.chat.remember_reply(second.id, channel_id, message.author.id, history, guild_id=message.guild.id, make_current=False)
+                    self.chat.familiarity.record(message.guild.id, message.author.id, reply.id)
+                    self.chat.start_speech(view, message.channel, f"{first}\n{tail}" if second else first)
+                    await self.chat.finish_sibling_consultation(event_request, message.author, message.channel)
+            finally:
+                self.chat.pending.discard(session)
+                self.chat.server_pending.discard(server_session)
+                self.chat.direct_context.pop((channel_id,message.id),None)
+                self.chat.direct_parents.pop(message.id,None)
+
+    async def ask(
+        self, interaction: discord.Interaction, message: app_commands.Range[str, 1, 1000],
+        fresh: bool = False,
+    ) -> None:
+        with round_work(self.chat.identity.key,interaction.id,interaction.channel_id,interaction.user):
+            self.chat.latest_human_by_channel[interaction.channel_id] = max(interaction.id,self.chat.latest_human_by_channel.get(interaction.channel_id,0))
+            if (
+                isinstance(interaction.channel, discord.VoiceChannel)
+                and interaction.channel_id in self.chat.proactive_channels
+                and voice_watch_occupied(interaction.channel)
+            ):
+                self.chat.reset_idle_voice_watch(interaction.channel)
+            message = message.strip()
+            if not message:
+                await interaction.response.send_message("先輸入一句話再送出。", ephemeral=True)
+                return
+            if message.startswith(("記住：", "記住:")):
+                result = self.chat.remember(interaction.guild_id, interaction.user.id, message[3:])
+                await interaction.response.send_message(result, ephemeral=True)
+                return
+            session = (interaction.channel_id, interaction.user.id)
+            server_session = (interaction.guild_id, interaction.user.id)
+            self.chat.cancel_watch_batch(session)
+            if session in self.chat.pending or server_session in self.chat.server_pending:
+                await interaction.response.send_message("上一句還在回覆中。", ephemeral=True)
+                return
+
+            self.chat.pending.add(session)
+            self.chat.server_pending.add(server_session)
+            try:
+                await interaction.response.defer(thinking=True)
+                music_result = await self.chat.music_requests.execute(interaction.user, interaction.channel, interaction.id, message)
+                if music_result is not None:
+                    await timed_send(interaction.followup.send,music_result, allowed_mentions=discord.AllowedMentions.none(),
+                                                    view=self.chat.speech_view(interaction.user))
+                    return
+                if fresh:
+                    self.chat.reset_chat_history(interaction.guild, interaction.user.id)
+                incoming = SimpleNamespace(id=interaction.id,channel=interaction.channel,guild=interaction.guild,
+                                           author=interaction.user,created_at=discord.utils.utcnow(),webhook_id=None)
+                self.chat.participation.observe(incoming)
+                await self.chat.understand_direct_chat(incoming,message,fresh=fresh)
+                history = self.chat.current_chat_history(interaction.user, interaction.channel)
+                self.chat.capture_local_event(interaction.guild_id, interaction.channel_id, interaction.id, message, direct=True)
+                experience_sources = {}
+                visual_refs = []
+                if isinstance(interaction.channel, discord.abc.Messageable):
+                    context = await self.chat.explicit_chat_context(
+                        interaction.guild_id, interaction.channel, interaction.user.id,
+                        discord.Object(id=interaction.id), include_recent=not fresh, selection_prompt=message,
+                        include_personal_memories=False, evidence=experience_sources, visual_refs=visual_refs,
+                    )
+                else:
+                    context = self.chat.chat_context(interaction.guild_id, interaction.channel_id, interaction.user.id,include_memories=False)
+                event_request = await self.chat.event_request(
+                    interaction.guild_id, interaction.channel_id, interaction.id, message,
+                    can_learn=True,
+                )
+                event_request.visual_refs = visual_refs
+                self.chat.prepare_auto_memory(event_request, interaction.user.id,member=interaction.user,destination=interaction.channel)
+                await self.chat.prepare_experiences(event_request,interaction.user,interaction.channel,experience_sources,source_kind='command')
+                self.chat.enable_sibling_consultation(event_request, interaction.user, interaction.channel)
+                context += self.chat.direct_context.pop((interaction.channel_id,interaction.id),'')
+                answer, history = await self.chat.answer(user_turn(interaction.user, message), history, context, event_request)
+                author = discord.utils.escape_markdown(interaction.user.display_name)
+                question = discord.utils.escape_markdown(message)
+                first, tail = chat_bubbles(answer)
+                embed = discord.Embed(description=f"**{author} 問**\n{question}\n\n**{self.chat.identity.name}**\n{first}")
+                view = self.chat.speech_view(interaction.user) if history is not None else None
+                reply = await timed_send(interaction.followup.send,
+                    embed=embed, wait=True, allowed_mentions=discord.AllowedMentions.none(), view=view,
+                )
+                self.chat.participation.observe(reply)
+                self.chat.events.register_source_message(interaction.guild_id, interaction.id, reply.id)
+                self.chat.experiences.register_source_message(interaction.guild_id,interaction.id,reply.id)
+                self.chat.recall.sync_experiences(interaction.guild_id,interaction.user.id)
+                if history is None:
+                    self.chat.status_replies.record(reply.id,interaction.guild_id,interaction.channel_id,interaction.user.id,
+                                               interaction.id,answer,[*self.chat.current_chat_history(interaction.user,interaction.channel),
+                                                                      user_turn(interaction.user,message)])
+                    return
+
+                self.chat.remember_reply(reply.id, *session, delivered_history(history,first), guild_id=interaction.guild_id)
+                self.chat.local_judge.record_control(interaction.guild_id,interaction.channel_id,interaction.id,'sent')
+                second = await self.chat.send_chat_tail(reply, tail)
+                if second:
+                    self.chat.amend_delivered_history(reply.id,*session,history,guild_id=interaction.guild_id)
+                    self.chat.remember_reply(second.id, *session, history, guild_id=interaction.guild_id, make_current=False)
+                self.chat.familiarity.record(interaction.guild_id, interaction.user.id, reply.id)
+                if view is not None:
+                    self.chat.start_speech(view, interaction.channel, f"{first}\n{tail}" if second else first)
+                await self.chat.finish_sibling_consultation(event_request, interaction.user, interaction.channel)
+            finally:
+                self.chat.pending.discard(session)
+                self.chat.server_pending.discard(server_session)
+                self.chat.direct_context.pop((interaction.channel_id,interaction.id),None)
