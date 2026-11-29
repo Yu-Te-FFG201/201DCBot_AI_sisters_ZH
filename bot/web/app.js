@@ -7,6 +7,7 @@ const statusText = document.querySelector("#statusText");
 const charCount = document.querySelector("#charCount");
 const charLimit = document.querySelector("#charLimit");
 const serviceState = document.querySelector("#serviceState");
+const memoryLink = document.querySelector("#memoryLink");
 const moduleTabs = [...document.querySelectorAll(".module-tab")];
 const modulePanels = [...document.querySelectorAll(".module-panel")];
 const tabButtons = [...document.querySelectorAll(".category-tab")];
@@ -290,6 +291,7 @@ async function loadStatus(showMessage = false) {
     const response = await fetch("api/status", { cache: "no-store" });
     if (!response.ok) throw new Error();
     const data = await response.json();
+    memoryLink.hidden = data.local_memory_inspector !== true;
     textInput.maxLength = data.max_chars;
     charLimit.textContent = String(data.max_chars);
     renderConnections(data.voice_connections);

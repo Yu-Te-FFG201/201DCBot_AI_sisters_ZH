@@ -20,6 +20,7 @@ import webbrowser
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from bot.desktop_settings import Profile, SettingsError, default_directory, validate
+from bot.desktop_updater import child_env, prepare_update
 from bot.release_updates import VERSION, check_release
 from bot.runtime.process import AlreadyRunning, instance_lock, with_shutdown_signals
 from deploy.install_semantic_search import ASSETS, install
@@ -46,6 +47,7 @@ def check_runtime() -> int:
         discord.opus.Encoder()
     ffmpeg = shutil.which('ffmpeg') is not None
     print(f'Extensions and Opus OK; web assets: {assets}; FFmpeg: {ffmpeg}')
+    print(f'Version: {VERSION}')
     return 0 if assets and ffmpeg else 1
 
 
@@ -321,13 +323,16 @@ async def serve(launcher: Launcher, port: int, open_browser: bool, url_file: Pat
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='DC Sounder 本機控制台')
+    parser.add_argument('--version', action='version', version=VERSION)
     parser.add_argument('--port', type=int, default=40211)
     parser.add_argument('--data-dir', type=Path)
     parser.add_argument('--no-browser', action='store_true')
+    parser.add_argument('--no-update', action='store_true', help='以目前版本啟動，不自動安裝更新。')
     parser.add_argument('--check-runtime', action='store_true', help='驗證封裝模組、Opus、FFmpeg 與網頁資源。')
     parser.add_argument('--url-file', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
-    args = parser.parse_args(argv)
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    args = parser.parse_args(arguments)
     try:
         if args.check_runtime:
             # Skip .env even when the check is used from an existing checkout.
@@ -343,8 +348,16 @@ def main(argv=None):
             root = (args.data_dir or default_directory()).resolve()
             root.mkdir(mode=0o700, parents=True, exist_ok=True)
             with instance_lock(root/'launcher.lock'):
-                asyncio.run(with_shutdown_signals(lambda: serve(
-                    Launcher(Profile(root)), args.port, not args.no_browser, args.url_file)))
+                updated = (asyncio.run(with_shutdown_signals(lambda: prepare_update(root)))
+                           if getattr(sys, 'frozen', False) and not args.no_update else None)
+                if not updated:
+                    asyncio.run(with_shutdown_signals(lambda: serve(
+                        Launcher(Profile(root)), args.port, not args.no_browser, args.url_file)))
+            if updated:
+                command = [str(updated), *arguments, '--no-update']
+                if os.name == 'posix':
+                    os.execve(updated, command, child_env())
+                return subprocess.call(command, env=child_env())
     except (KeyboardInterrupt, asyncio.CancelledError):
         return 0
     except AlreadyRunning:

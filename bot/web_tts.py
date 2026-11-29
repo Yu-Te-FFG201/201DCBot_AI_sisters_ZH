@@ -35,6 +35,7 @@ class WebTTSServer:
         self.music_bot = music_bot
         self.voice_bot = voice_bot
         self.settings = settings
+        self.local_profile = bool(os.getenv('DC_SOUNDER_PROFILE_DIR'))
         self.applications = BotApplications(music_bot, voice_bot)
         self.panel_routes = PanelRoutes(self, find_preset_audio=find_preset_audio)
         self.music_routes = MusicRoutes(self, logger=logger)
@@ -68,7 +69,7 @@ class WebTTSServer:
                 web.post("/api/music/volume", self.music_volume),
             ]
         )
-        if os.getenv('DC_SOUNDER_PROFILE_DIR'):
+        if self.local_profile:
             self.app.middlewares.append(self.local_profile_only)
             self._launcher_key = os.getenv('DC_SOUNDER_LAUNCHER_KEY', '')
             if self._launcher_key:

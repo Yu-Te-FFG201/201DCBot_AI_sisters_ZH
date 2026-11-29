@@ -61,6 +61,9 @@ class PanelRoutes:
                 "voice_bot_ready": self.server.voice_bot.is_ready(),
                 "backend": self.server.settings.tts_backend,
                 "max_chars": self.server.settings.web_tts_max_chars,
+                "local_memory_inspector": (
+                    self.server.local_profile and self.server.settings.web_tts_host == "127.0.0.1"
+                ),
                 "voice_connections": self.server.voice_connections(),
                 "preset_audio_ready": sum(
                     1 for phrase in PRESET_PHRASES if self.find_preset_audio(phrase)

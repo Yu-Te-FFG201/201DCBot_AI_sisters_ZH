@@ -1,5 +1,6 @@
 """Memory inspection HTTP adapter; no write operations are exposed."""
 import sqlite3
+from pathlib import Path
 from aiohttp import web
 from bot.services.chat_identity import IDENTITIES
 from bot.application.memory_catalog import TABLES
@@ -46,6 +47,9 @@ class MemoryRoutes:
             return web.json_response(result, headers={'Cache-Control': 'no-store'})
         except ValueError as exc:
             return web.json_response({'error': str(exc)}, status=400, headers={'Cache-Control': 'no-store'})
-        except (sqlite3.Error, WorkerBusyError, WorkerClosedError):
-            return web.json_response({'error': '資料庫暫時無法讀取，請稍後重試。'}, status=503,
+        except (sqlite3.Error, WorkerBusyError, WorkerClosedError) as exc:
+            message = '資料庫暫時無法讀取，請稍後重試。'
+            if isinstance(exc, sqlite3.OperationalError) and not Path(database).exists():
+                message = '這台機器人尚未建立記憶庫。請確認已啟用這台機器人的 AI 聊天。'
+            return web.json_response({'error': message}, status=503,
                                      headers={'Cache-Control': 'no-store'})

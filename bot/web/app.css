@@ -27,6 +27,10 @@ header {
 }
 .eyebrow, .label, .hint, .status-copy { margin: 0; }
 .eyebrow { color: #ffb34d; font-size: .75rem; font-weight: 800; }
+.header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.memory-link { color: #ffd28e; font-size: .875rem; text-underline-offset: 4px; }
+.memory-link:hover { color: #ffe6c0; }
+.memory-link:focus-visible { outline: 2px solid #ffd28e; outline-offset: 4px; }
 h1 {
   margin: 8px 0 0;
   font-size: clamp(2rem, 8vw, 3.5rem);

@@ -19,7 +19,7 @@
 
 ```bash
 sudo apt install ffmpeg libopus0
-tar -xzf DC-Sounder-0.1.0-linux-x86_64.tar.gz
+tar -xzf DC-Sounder-0.1.1-linux-x86_64.tar.gz
 cd DC-Sounder
 ./DC-Sounder
 ```
@@ -28,7 +28,7 @@ cd DC-Sounder
 
 ### 從原始碼執行
 
-`main` 提供 DCBOT 原始碼。要取得和 `v0.1.0` 對應的原始碼，請從 Release 下載 `DC-Sounder-0.1.0-source.tar.gz`。
+`main` 提供 DCBOT 原始碼。要取得和 `v0.1.1` 對應的原始碼，可切換到 `v0.1.1` 標籤，或從 Release 下載 `DC-Sounder-0.1.1-source.tar.gz`。
 
 使用 Python 3.11、Git 和 FFmpeg，在專案目錄建立虛擬環境，安裝 `requirements.txt` 後執行 `bot.desktop`。下例為 Linux；Windows 請使用 `.venv\Scripts\python.exe`。
 
@@ -46,13 +46,16 @@ python3.11 -m venv .venv
 
 - **語音**：預設 Edge TTS。也可填自己的 Voice Hub 網址與金鑰。安裝包不包含 Voice Hub 服務、聲線素材或 API 帳號。
 - **AI 聊天**：預設關閉。啟用後填自己的 Gemini 金鑰，可每行填一組。I401 與 U2501 的角色提示詞分別可編輯、恢復預設；U2501 聊天另外開關。
+- **查看記憶庫**：從本機操作面板開啟唯讀檢視，可切換 I401／U2501 並搜尋分類。未啟用 AI 的機器人可能尚未建立資料庫。
 - **音樂 Cookie**：可填私人的 Netscape `cookies.txt` 本機路徑，留空即未登入。不建議分享 Cookie 檔。
 - **動態語音房**：雙 Bot 就緒後可讀取 Discord 頻道，選入口、分類與房名；無入口即停用。修改設定後重新啟動 Bot。
 - **本機模型**：BGE 記憶搜尋可選裝。Whisper、本地翻譯與 GPT-SoVITS 等推論服務不包含在 Windows 或 Linux 安裝包內。
 
 ## 更新與資料
 
-設定台啟動時查詢本公開倉庫的最新 Release。檢查失敗不影響啟動，不會傳送金鑰或自動執行安裝檔。更新時，停止舊版 Bot，再解壓新版到另一個資料夾執行。
+從 v0.1.1 起，Windows 與 Linux 的打包版會在啟動時查詢本倉庫的最新正式 Release，自動下載對應平台的新版。比對 GitHub 提供的 SHA-256 並通過執行環境檢查後，才啟動新版。新版放在資料目錄的 `updates/` 下，不覆蓋原始程式，不會送出設定或金鑰。如果網路或驗證失敗，就啟動已安裝的版本。
+
+若要開啟目前手上的版本、不自動安裝更新，可加上 `--no-update`。原始碼的啟動方式只在設定台提示有新版，不會替換 Git 工作目錄。已使用 v0.1.0 者須先手動下載 v0.1.1；兩版共用同一份本機設定，不要同時執行。
 
 Windows 的設定與資料位於 `%LOCALAPPDATA%\DC Sounder`；Linux 使用 `$XDG_DATA_HOME/dc-sounder`，未設定時是 `~/.local/share/dc-sounder`。請保留該目錄以延續設定與記憶，也不要公開其中未加密的設定、Cookie、資料庫或日誌。設定台僅供本機使用。
 
