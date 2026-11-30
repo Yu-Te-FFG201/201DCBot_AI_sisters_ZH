@@ -95,3 +95,9 @@ test -e .env || install -m 600 .env.example .env
 Windows 的設定與資料位於 `%LOCALAPPDATA%\DC Sounder`；Linux 使用 `$XDG_DATA_HOME/dc-sounder`，未設定時是 `~/.local/share/dc-sounder`。請保留該目錄以延續設定與記憶，也不要公開其中未加密的設定、Cookie、資料庫或日誌。設定台僅供本機使用。
 
 這是未簽章的測試版，附 SHA-256 可供核對。第三方授權及通知見下載包內的 `third-party-notices/`。公開內容不含正式部署的 Git 歷史、個人設定、Cookie、資料庫、記錄、模型或角色音訊。公開原始碼不代表已選定專案的開源授權。
+
+## Taiwan Guoyu spoken-spelling experiment
+
+`/t` and `/tauto` now offer `accent`: choose the experimental Taiwan Guoyu option to convert text into exaggerated near-homophone spellings while keeping your selected TTS voice and engine. Omit `accent` for original-text reading.
+
+For `/tauto`, the selected accent applies to subsequent messages for that user until the subscription is changed or stopped. See [usage, rules, and research](docs/taiwan-guoyu-experiment.md). Install the updated requirements before restarting.

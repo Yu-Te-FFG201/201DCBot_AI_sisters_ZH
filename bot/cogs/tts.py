@@ -15,6 +15,7 @@ from bot.application.speech import SpeechApplication
 from bot.cogs.music import ensure_voice
 from bot.services.translation_service import TranslationService
 from bot.services.tts_service import HUB_TEXT_LIMIT, TTSService, VoiceProfile
+from bot.services.taiwan_guoyu import taiwan_guoyu_reading
 from bot.services.chat_identity import get_identity
 from bot.runtime.tasks import BackgroundTasks
 from bot.runtime.workers import run_blocking
@@ -37,6 +38,7 @@ class AutoTTSState:
     model: str
     text_lang: str
     translate_target: str | None = None
+    accent: str = "original"
 
 
 class TTSCancelView(discord.ui.View):
@@ -249,6 +251,7 @@ class TextToSpeech(commands.Cog):
         text_lang: str,
         language_name: str,
         translate_target: str | None = None,
+        accent: str = "original",
     ) -> None:
         await ensure_voice(ctx)
         if (
@@ -266,6 +269,7 @@ class TextToSpeech(commands.Cog):
             model=model,
             text_lang=text_lang,
             translate_target=translate_target,
+            accent=accent,
         )
         if translate_target:
             message = (
@@ -278,6 +282,8 @@ class TextToSpeech(commands.Cog):
                 f"自動 TTS 已啟用，目前聲線：{model_name}，語言：{language_name}。"
                 "之後你在這個文字頻道的訊息會被朗讀。"
             )
+        if accent == "taiwan-guoyu":
+            message += " 朗讀方式：台語腔（近音字實驗）。"
         await ctx.reply(message)
         self.cancel_idle_disconnect(ctx.guild)
 
@@ -289,8 +295,13 @@ class TextToSpeech(commands.Cog):
     @app_commands.describe(
         mode="輸入或選擇 Voice Hub 模型；off 代表關閉。",
         language="語言範圍；預設中英，選擇日中英才會啟用日文。",
+        accent="原文朗讀或台語腔近音字實驗。",
     )
     @app_commands.choices(
+        accent=[
+            app_commands.Choice(name="原文朗讀", value="original"),
+            app_commands.Choice(name="台語腔（近音字實驗）", value="taiwan-guoyu"),
+        ],
         language=[
             app_commands.Choice(name="中英（預設）", value="zh"),
             app_commands.Choice(name="日中英", value="auto"),
@@ -301,11 +312,21 @@ class TextToSpeech(commands.Cog):
         ctx: commands.Context,
         mode: str = "on",
         language: str = "zh",
+        accent: str = "original",
     ) -> None:
         normalized_mode = mode.strip().lower()
         if normalized_mode in {"off", "stop", "cancel", "disable"}:
             await self._disable_auto_tts(ctx)
             return
+        if accent not in {"original", "taiwan-guoyu"}:
+            await ctx.reply("請從 accent 選單選擇朗讀方式。")
+            return
+        if accent == "taiwan-guoyu":
+            try:
+                taiwan_guoyu_reading("測試")
+            except RuntimeError as exc:
+                await ctx.reply(str(exc))
+                return
         if normalized_mode in {"on", "start", "enable"}:
             normalized_mode = "kayoko" if get_identity(self.bot).voice_profile == "secondary" else "murasame"
 
@@ -352,6 +373,7 @@ class TextToSpeech(commands.Cog):
             str(selected_model["name"]),
             language,
             language_name,
+            accent=accent,
         )
 
     @tauto_command.autocomplete("mode")
@@ -521,6 +543,7 @@ class TextToSpeech(commands.Cog):
                 state.model,
                 state.text_lang,
                 state.translate_target,
+                state.accent,
             ), name='auto-speak',
         )
 
@@ -545,6 +568,7 @@ class TextToSpeech(commands.Cog):
         model: str,
         text_lang: str,
         translate_target: str | None,
+        accent: str = "original",
     ) -> None:
         try:
             if translate_target:
@@ -556,6 +580,8 @@ class TextToSpeech(commands.Cog):
                     translated_message,
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
+            if accent == "taiwan-guoyu":
+                text = taiwan_guoyu_reading(text)
             await self._speak(
                 voice_client,
                 message.guild,
@@ -584,9 +610,30 @@ class TextToSpeech(commands.Cog):
             self._schedule_idle_if_no_auto_tts(member.guild, state.voice_channel_id, channel)
 
     @app_commands.command(name="t", description="將文字轉成語音並播放到你目前所在的語音頻道。")
-    @app_commands.describe(text="要朗讀的文字。", model="Voice Hub 模型；留空使用預設聲線。")
-    async def t_slash_command(self, interaction: discord.Interaction, text: str, model: str | None = None) -> None:
+    @app_commands.describe(
+        text="要朗讀的文字。", model="Voice Hub 模型；留空使用預設聲線。",
+        accent="可選的近音字實驗；沿用原本引擎和聲線。",
+    )
+    @app_commands.choices(accent=[
+        app_commands.Choice(name="原文朗讀", value="original"),
+        app_commands.Choice(name="台語腔（近音字實驗）", value="taiwan-guoyu"),
+    ])
+    async def t_slash_command(
+        self, interaction: discord.Interaction, text: str, model: str | None = None,
+        accent: str = "original",
+    ) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
+        if accent not in {"original", "taiwan-guoyu"}:
+            await interaction.followup.send("請從 accent 選單選擇朗讀方式。", ephemeral=True)
+            return
+        preview = ""
+        if accent == "taiwan-guoyu":
+            try:
+                text = taiwan_guoyu_reading(text)
+            except RuntimeError as exc:
+                await interaction.followup.send(str(exc), ephemeral=True)
+                return
+            preview = "\n實驗朗讀：" + discord.utils.escape_markdown(discord.utils.escape_mentions(text))[:1500]
         try:
             voice_client = await self._ensure_voice_interaction(interaction)
         except RuntimeError as exc:
@@ -598,7 +645,7 @@ class TextToSpeech(commands.Cog):
             name='slash-speak', report_errors=False,
         )
         view = TTSCancelView(task, interaction.user.id)
-        message = await interaction.followup.send("TTS 生成中...", view=view, ephemeral=True)
+        message = await interaction.followup.send("TTS 生成中..." + preview, view=view, ephemeral=True)
 
         try:
             await task
@@ -612,7 +659,7 @@ class TextToSpeech(commands.Cog):
 
         for child in view.children:
             child.disabled = True
-        await message.edit(content="TTS 已送出。", view=view)
+        await message.edit(content="TTS 已送出。" + preview, view=view)
 
     @t_slash_command.autocomplete("model")
     async def t_model_autocomplete(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
