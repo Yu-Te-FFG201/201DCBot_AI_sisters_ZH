@@ -6,7 +6,7 @@ import re
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
 
-VERSION = '0.1.5'
+VERSION = '0.1.6'
 REPOSITORY = 'Yu-Te-FFG201/201DCBot_AI_sisters_ZH'
 RELEASES = f'https://github.com/{REPOSITORY}/releases'
 LATEST = f'https://api.github.com/repos/{REPOSITORY}/releases/latest'

@@ -14,7 +14,7 @@ class DialogueContext:
 
 
 def dialogue_context(entries, *, user_id, bot_id, now, channel_id, anchor_id=0, explicit_reference=False,
-                     identity=I401, peer_names=None):
+                     identity=I401, peer_names=None, current_name=None):
     """Preserve speaker/reply edges. A notice does not change the addressee."""
     turns = []
     notices = []
@@ -63,7 +63,7 @@ def dialogue_context(entries, *, user_id, bot_id, now, channel_id, anchor_id=0, 
             continue
         used.add(entry.id)
         owner = parent(entry)
-        who = identity.name if entry.author.id == bot_id else (peer_names or {}).get(entry.author.id) or (
+        who = (current_name or identity.name) if entry.author.id == bot_id else (peer_names or {}).get(entry.author.id) or (
             f'其他Bot({str(entry.author.display_name)[:12]})' if entry.author.bot else (
                 '目前使用者' if entry.author.id == user_id else f'群友({str(entry.author.display_name)[:12]})')
         )

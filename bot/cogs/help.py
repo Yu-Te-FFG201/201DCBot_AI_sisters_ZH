@@ -3,6 +3,8 @@ from __future__ import annotations
 import discord
 from discord.ext import commands
 
+from bot.services.chat_identity import I401, U2501, discord_address
+
 
 MUSIC = (
     ("/play query:<網址或關鍵字>", "把 YouTube／Bilibili 音訊加入播放清單。"),
@@ -47,10 +49,11 @@ MEMORY = (
 )
 
 
-def help_embed(bot: commands.Bot) -> discord.Embed:
+def help_embed(bot: commands.Bot, guild=None) -> discord.Embed:
     voice = getattr(bot, "service_role", "") == "voice-service"
+    name = discord_address(bot, guild, identity=I401 if voice else U2501).name
     embed = discord.Embed(
-        title="I401 語音服務指令" if voice else "U2501 音樂與管理指令",
+        title=f"{name} · {'語音服務' if voice else '音樂與管理'}指令",
         color=discord.Color.blurple(),
     )
     groups = (
@@ -81,7 +84,7 @@ class Help(commands.Cog):
 
     @commands.hybrid_command(name="help", description="在目前聊天室顯示這台機器人的指令說明。")
     async def help_command(self, ctx: commands.Context) -> None:
-        await ctx.reply(embed=help_embed(self.bot))
+        await ctx.reply(embed=help_embed(self.bot, ctx.guild))
 
 
 async def setup(bot: commands.Bot) -> None:

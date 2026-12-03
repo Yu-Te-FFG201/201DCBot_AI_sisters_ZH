@@ -18,7 +18,7 @@
 在 Ubuntu 22.04 x86-64（glibc 2.35）建置及驗證。Alpine、ARM 與較舊的發行版不在本二進位包的支援範圍。保留 `DC-Sounder` 旁的 `_internal/` 和 `media-tools/`。v0.1.3 起內附 FFmpeg 與 Opus，不必另外安裝。
 
 ```bash
-tar -xzf DC-Sounder-0.1.5-linux-x86_64.tar.gz
+tar -xzf DC-Sounder-0.1.6-linux-x86_64.tar.gz
 cd DC-Sounder
 ./DC-Sounder
 ```
@@ -75,6 +75,8 @@ test -e .env || install -m 600 .env.example .env
 Linux 原始碼常駐模式改用本機 `.env` 的 `OPENAI_API_KEY`、`GEMINI_API_KEYS` 或 `DEEPSEEK_API_KEY`。使用 `CHAT_PROVIDER=auto` 時，依序優先用 OpenAI、Gemini、DeepSeek，跳過未設定的服務。DeepSeek 可單獨使用，沿用原有額度限制。Linux 常駐模式啟用 U2501 聊天須設 `U2501_AI_ENABLED=true`。
 
 用 `/chatmodel mode:openai`、`mode:gemini` 或 `mode:deepseek` 為所選 Bot 和頻道指定模型，`mode:auto` 恢復預設。切換需要「管理頻道」權限，不更換性格設定或本機記憶庫。
+
+直接叫 Bot 時使用 Discord 帳號名稱、全域顯示名稱、當前伺服器暱稱，或直接 @ 提及。兩台 Bot 同名時請用 @ 指定對象。只有保留預設稱呼的 Bot 才支援原本的「401／2501」簡稱。記憶檢查室同步顯示 Discord 名稱，但改名不會建立新資料庫。
 
 **更新 Linux 原始碼服務**
 

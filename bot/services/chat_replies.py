@@ -8,7 +8,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.services.bot_contacts import addressed_bot_text
+from bot.services.bot_contacts import automated_recipients
+from bot.services.chat_identity import discord_address
 from bot.services.chat_config import CHAT_BUBBLE_SEPARATOR, CHAT_IMAGE_HIGH
 from bot.services.chat_text import (
     chat_bubbles,
@@ -33,12 +34,15 @@ class ChatReplies:
 
     async def reply_to_bot(self, message: discord.Message) -> None:
         router = getattr(self.chat.bot, 'twin_router', None)
-        if router is not None and message.author.id in {
-            getattr(peer.user, 'id', None) for peer in router.bots.values()
-        }:
+        peers = {peer.user.id: peer for peer in getattr(router, 'bots', {}).values()
+                 if getattr(peer, 'user', None) is not None}
+        if message.author.id in peers:
             # Only the explicit consultation controller may invite a sister Bot.
             return
-        addressed = addressed_bot_text(message, self.chat.bot.user.id, identity=self.chat.identity)
+        bot_id = self.chat.bot.user.id
+        addresses = {peer_id: discord_address(peer, message.guild) for peer_id, peer in peers.items()}
+        addresses[bot_id] = discord_address(self.chat.bot, message.guild, identity=self.chat.identity)
+        addressed = automated_recipients(message, addresses).get(bot_id)
         if addressed is None:
             return
         prompt, mentioned = addressed
@@ -136,7 +140,8 @@ class ChatReplies:
             )
             mentioned = bot_user.id in message.raw_mentions
             prompt = message.content.replace(f"<@{bot_user.id}>", "").replace(f"<@!{bot_user.id}>", "").strip()
-            alias = self.chat.identity.call_prefix.match(prompt) if not mentioned else None
+            address = discord_address(self.chat.bot, message.guild, identity=self.chat.identity)
+            alias = address.opening(prompt) if not mentioned else None
             if alias:
                 prompt = prompt[alias.end():]
             if reference:
@@ -146,7 +151,7 @@ class ChatReplies:
             if route is not None:
                 addressed = route.includes(self.chat.identity.key)
             else:
-                addressed = (mentioned or alias is not None or self.chat.identity.name_mention.search(prompt) is not None
+                addressed = (mentioned or alias is not None or address.named_in(prompt)
                              or replied_401 is not None)
             profile = requested_watch_profile(prompt) if mentioned else None
             if profile and isinstance(message.channel, (discord.TextChannel, discord.VoiceChannel)):

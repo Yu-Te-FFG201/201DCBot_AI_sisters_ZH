@@ -13,7 +13,7 @@ from bot.services.sticker_catalog import asset_refs, marker
 from bot.services.local_reply_judge import is_other_person_call, is_classifier_instruction
 from bot.services.source_visibility import can_use_sources
 from bot.services.chat_text import voice_watch_occupied
-from bot.services.chat_identity import get_identity, IDENTITIES
+from bot.services.chat_identity import discord_address, get_identity, IDENTITIES
 
 LOGGER = logging.getLogger(__name__)
 
@@ -23,9 +23,10 @@ class LocalChatUnderstanding:
         self.chat = chat
         self.identity = identity or getattr(chat, 'identity', None) or get_identity(chat.bot)
 
-    def peer_names(self):
+    def peer_names(self, guild=None):
         router = getattr(self.chat.bot, 'twin_router', None)
-        return {getattr(getattr(bot, 'user', None), 'id', None): IDENTITIES[key].name
+        return {getattr(getattr(bot, 'user', None), 'id', None):
+                discord_address(bot, guild, identity=IDENTITIES[key]).name
                 for key, bot in getattr(router, 'bots', {}).items()
                 if key in IDENTITIES and key != self.identity.key
                 and type(getattr(getattr(bot, 'user', None), 'id', None)) is int}
@@ -97,16 +98,22 @@ class LocalChatUnderstanding:
         if not chat.local_watch_permitted(message, direct=direct):
             chat.watch.observation_notes[channel.id] = '本次旁觀未執行：監看、在場或讀取歷史權限不符。'
             return
-        if not direct and (is_other_person_call(prompt) or is_classifier_instruction(prompt)):
+        address = discord_address(chat.bot, guild, identity=self.identity)
+        router = getattr(chat.bot, 'twin_router', None)
+        resolve = getattr(router, 'addresses', None)
+        bot_names = {key: value.aliases for key, value in resolve(guild).items()} if callable(resolve) else {}
+        bot_names[self.identity.key] = address.aliases
+        if not direct and (is_other_person_call(prompt, bot_names=bot_names) or is_classifier_instruction(prompt)):
             # A known other person's name is not an I-401 alias. This boundary
             # works even when inference is busy or its HTTP service is down.
             chat.watch.observation_notes.pop(channel.id, None)
             return await chat.local_judge.evaluate(
                 guild_id=guild.id, channel_id=channel.id, source_id=message.id,
                 profile=chat.watch_profile(channel.id), batch_text=prompt, recent_lines=[],
-                legacy_outcome=legacy_outcome, run_mode=run_mode,
+                legacy_outcome=legacy_outcome, run_mode=run_mode, bot_names=bot_names,
             )
         recent = []
+        peers = self.peer_names(guild)
         focus_entries = []
         visual_refs = asset_refs(message)+asset_refs(before)
         async def entries():
@@ -121,7 +128,7 @@ class LocalChatUnderstanding:
                     text = marker(entry).strip()
                     if not text:
                         continue
-                    label = self.identity.name if entry.author.id == getattr(chat.bot.user, 'id', None) else self.peer_names().get(entry.author.id) or (
+                    label = address.name if entry.author.id == getattr(chat.bot.user, 'id', None) else peers.get(entry.author.id) or (
                         '其他bot' if entry.author.bot else '群友'
                     )
                     name = str(entry.author.display_name).replace('\n', ' ')[:32]
@@ -147,7 +154,7 @@ class LocalChatUnderstanding:
             now=getattr(message, 'created_at', discord.utils.utcnow()).timestamp(), channel_id=channel.id,
             anchor_id=anchor_id,
             explicit_reference=parent is not None,
-            identity=self.identity, peer_names=self.peer_names(),
+            identity=self.identity, peer_names=peers, current_name=address.name,
         )
         if context_only:
             return
@@ -161,7 +168,7 @@ class LocalChatUnderstanding:
             profile=chat.watch_profile(channel.id),
             batch_text=f'群友[{message.author.id}] {str(message.author.display_name)[:32]}：{view[:1000]}',
             recent_lines=list(reversed(recent)), legacy_outcome=legacy_outcome,
-            focus=focus,
+            focus=focus, bot_names=bot_names,
         )
         if window.active and not direct:
             arguments['participating'] = True

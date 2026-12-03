@@ -2,7 +2,7 @@
 import sqlite3
 from pathlib import Path
 from aiohttp import web
-from bot.services.chat_identity import IDENTITIES
+from bot.services.chat_identity import IDENTITIES, discord_address
 from bot.application.memory_catalog import TABLES
 from bot.runtime.workers import run_blocking, WorkerBusyError, WorkerClosedError
 
@@ -20,6 +20,17 @@ class MemoryRoutes:
     async def styles(self, request):
         return web.FileResponse(self.static_dir / 'memory.css', headers={'Cache-Control': 'no-store'})
 
+    def bot_labels(self, role, guild_id):
+        labels = []
+        for key, (bot, _) in self.inspector.sources.items():
+            if key not in IDENTITIES:
+                continue
+            guild = next((g for g in getattr(bot, 'guilds', ()) if str(g.id) == guild_id), None)
+            address = discord_address(bot, guild, identity=IDENTITIES[key])
+            labels.append({'key': key, 'name': address.name,
+                           'role': '語音服務' if key == 'i401' else '音樂與管理'})
+        return dict(bot=next(item for item in labels if item['key'] == role), bots=labels)
+
     async def data(self, request):
         try:
             role = request.query.get('bot', 'i401')
@@ -33,9 +44,9 @@ class MemoryRoutes:
             search = request.query.get('q', '')[:200]
             guild = request.query.get('guild', '')
             user = request.query.get('user', '')
+            labels = self.bot_labels(role, guild)
             result = await run_blocking('inspection', self.inspector.read, table, page, search, guild, user, database=database)
-            result['bot'] = {'key': role, 'name': IDENTITIES[role].name}
-            result['bots'] = [{'key': key, 'name': IDENTITIES[key].name} for key in self.inspector.sources if key in IDENTITIES]
+            result.update(labels)
             result['shared_catalog'] = self.inspector.shared_database is not None
             result['shared_people'] = self.inspector.people_database is not None
             # Resolve cached Discord entities on the bot's own event loop.
@@ -51,5 +62,5 @@ class MemoryRoutes:
             message = '資料庫暫時無法讀取，請稍後重試。'
             if isinstance(exc, sqlite3.OperationalError) and not Path(database).exists():
                 message = '這台機器人尚未建立記憶庫。請確認已啟用這台機器人的 AI 聊天。'
-            return web.json_response({'error': message}, status=503,
+            return web.json_response({'error': message, **labels}, status=503,
                                      headers={'Cache-Control': 'no-store'})

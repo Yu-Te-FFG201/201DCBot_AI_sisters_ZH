@@ -75,13 +75,20 @@ async function load(){
  try{
   const response=await fetch('/api/memory?'+new URLSearchParams({bot:$('bot').value,table,page,q:$('search').value,...filters()}),{cache:'no-store'});
   const data=await response.json();if(seq!==serial)return;
+  if(data.bot&&data.bots){
+   const selector=$('bot');
+   selector.replaceChildren(...data.bots.map(bot=>{
+    const option=el('option',bot.name+'（'+bot.role+'）');option.value=bot.key;return option;
+   }));
+   selector.value=data.bot.key;
+   $('role-heading').textContent=data.bot.name+' / MEMORY INSPECTOR';
+   document.title=data.bot.name+' · 記憶檢查室';
+  }
   if(!response.ok)throw Error(data.error||'讀取失敗');
   state=data;page=data.page||1;
   if(table)category=data.catalog.find(x=>x.table===table)?.category||'';
   else if(!data.categories.some(x=>x.key===category))category='';
   syncURL();
-  $('role-heading').textContent=data.bot.name+' / MEMORY INSPECTOR';
-  document.title=data.bot.name+' · 記憶檢查室';
   const guilds=new Set(data.members.map(m=>m.guild_id));for(const r of data.rows||[])if(r.guild_id)guilds.add(r.guild_id);
   options('guild',[...guilds].map(id=>[id,name(id)]));
   options('user',data.members.filter(m=>!$('guild').value||m.guild_id===$('guild').value).map(m=>[m.user_id,name(m.user_id)]).filter((v,i,a)=>a.findIndex(x=>x[0]===v[0])===i));
@@ -90,12 +97,17 @@ async function load(){
   $('relationships').replaceChildren();for(const m of data.members.filter(m=>(!$('guild').value||m.guild_id===$('guild').value)&&(!$('user').value||m.user_id===$('user').value))){const tr=el('tr'),td=el('td'),b=el('button',name(m.user_id));b.onclick=()=>{$('user').value=m.user_id;page=1;load();};td.append(b,el('small',m.user_id));tr.append(td,el('td',m.score+' / 100'),el('td',m.exchanges),el('td',date(m.last_contact)));$('relationships').append(tr);}
   if(!table)return;
   const shared=(data.shared_catalog&&['chat_assets','chat_asset_meanings'].includes(table))||(data.shared_people&&table==='chat_person_identities');
-  $('title').textContent=(data.catalog.find(x=>x.table===table)?.label||table)+(shared?'（401／2501 共用）':'');$('count').textContent=data.count+' 筆';
+  $('title').textContent=(data.catalog.find(x=>x.table===table)?.label||table)+(shared?'（'+data.bots.map(bot=>bot.name).join('／')+' 共用）':'');$('count').textContent=data.count+' 筆';
   $('filter-note').textContent=data.unsupported_filters.length?'此分類沒有 '+data.unsupported_filters.join('、')+' 欄位，該條件不適用。':'';
   $('records').replaceChildren();if(!data.rows.length)$('records').append(el('p','此條件下沒有紀錄。','muted'));
   for(const [i,row] of data.rows.entries()){const article=el('article');article.append(el('h3','紀錄 '+((page-1)*25+i+1)));const dl=el('dl');for(const key of data.columns){dl.append(el('dt',labels[key]||key));const dd=el('dd');renderValue(dd,key,row[key]);dl.append(dd);}article.append(dl);$('records').append(article);}
   const pages=Math.max(1,Math.ceil(data.count/25));$('page').textContent=page+' / '+pages+' 頁';$('prev').disabled=page<=1;$('next').disabled=page>=pages;
- }catch(e){if(seq===serial)message(e.message);}
+ }catch(e){if(seq===serial){
+  state=null;
+  for(const id of ['relationships','records','catalog','browse-cards','breadcrumbs','browse-count','count','page','updated'])$(id).replaceChildren();
+  $('record-panel').hidden=true;$('browse-panel').hidden=true;
+  message(e.message);
+ }}
  finally{if(seq===serial)$('workspace').setAttribute('aria-busy','false');}
 }
 function renderValue(dd,key,value){

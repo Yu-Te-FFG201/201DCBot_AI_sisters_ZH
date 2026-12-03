@@ -22,3 +22,4 @@
 @media(max-width:520px){.category-grid{grid-template-columns:1fr}.catalog-children{grid-template-columns:1fr}.category-card{padding:16px}}
 
 @media(max-width:850px){.layout>aside{display:none}}
+#role-heading,#title{overflow-wrap:anywhere;letter-spacing:0}

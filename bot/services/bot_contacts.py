@@ -1,20 +1,11 @@
 """Explicit automated callers with durable limits against bot-to-bot loops."""
-import re
 from time import time
 
-from bot.services.chat_config import CHAT_CALL_PREFIX
+from bot.services.chat_identity import discord_address
 
 BOT_CONTACT_COOLDOWN = 60
 BOT_CONTACT_WINDOW = 3600
 BOT_CONTACT_LIMIT = 12
-_NAME = re.compile(
-    r"(?<![a-z0-9])[iｉ][ \t\-－‐‑–]*[4４][0０][1１]"
-    r"(?![a-zａ-ｚ\d_%％]|[.．\-－/／:：]\d)", re.IGNORECASE,
-)
-_U2501_NAME = re.compile(
-    r"(?<![a-zａ-ｚ\d_])[uｕ][ \t\-－‐‑–]*[2２][5５][0０][1１]"
-    r"(?![a-zａ-ｚ\d_%％]|[.．\-－/／:：]\d)", re.IGNORECASE,
-)
 
 
 def automated_message_text(message):
@@ -27,19 +18,28 @@ def automated_message_text(message):
     return "\n".join(piece for piece in pieces if piece).strip()
 
 
-def addressed_bot_text(message, bot_id, *, identity=None):
+def addressed_bot_text(message, bot_id, *, identity=None, address=None):
     """Read text embeds too, but require an explicit name/mention in this message."""
     text = automated_message_text(message)
     mentioned = bot_id in message.raw_mentions or any(mark in text for mark in (f"<@{bot_id}>", f"<@!{bot_id}>"))
     prompt = text.replace(f"<@{bot_id}>", "").replace(f"<@!{bot_id}>", "").strip()
-    prefix = identity.call_prefix if identity is not None else CHAT_CALL_PREFIX
+    address = address or discord_address(identity=identity)
     # Automated notices often contain HTTP 401 or other numeric identifiers.
     # Keep bare numbers as opening calls only; a mid-message call needs I/U.
-    name = _U2501_NAME if identity is not None and identity.key == 'u2501' else _NAME
-    alias = prefix.match(prompt) if not mentioned else None
-    if not mentioned and alias is None and name.search(prompt) is None:
+    alias = address.opening(prompt) if not mentioned else None
+    if not mentioned and alias is None and not any(name.search(prompt) for name in address.automated_patterns):
         return None
     return (prompt[alias.end():] if alias else prompt), mentioned
+
+
+def automated_recipients(message, addresses):
+    """Only genuine Discord mentions can unambiguously invite multiple bots."""
+    candidates = {}
+    for bot_id, address in addresses.items():
+        if result := addressed_bot_text(message, bot_id, address=address):
+            candidates[bot_id] = result
+    mentions = {bot_id: result for bot_id, result in candidates.items() if result[1]}
+    return mentions or (candidates if len(candidates) == 1 else {})
 
 
 class BotContacts:
