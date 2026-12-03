@@ -890,7 +890,7 @@ class GeminiChat(commands.Cog):
     @app_commands.command(name="chatmodel", description="查看或切換本頻道的聊天模型：OpenAI、Gemini 或 DeepSeek。")
     @app_commands.guild_only()
     @app_commands.default_permissions(manage_channels=True)
-    @app_commands.describe(mode="選擇模型；auto 恢復 .env 的預設偏好。")
+    @app_commands.describe(mode="選擇模型；auto 恢復預設的模型順序。")
     async def chatmodel(self, interaction: discord.Interaction,
                         mode: Literal["status", "auto", "openai", "gemini", "deepseek"] = "status") -> None:
         if mode!='status':

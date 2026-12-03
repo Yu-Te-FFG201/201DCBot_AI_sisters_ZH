@@ -1,6 +1,6 @@
 # DC Sounder | 201DCBot AI Sisters ZH
 
-繁體中文 Discord 雙 Bot 桌面測試版。透過本機網頁設定音樂、語音、動態語音房和選用的 Gemini 聊天。
+繁體中文 Discord 雙 Bot 桌面測試版。透過本機網頁設定音樂、語音、動態語音房和選用的 AI 聊天。
 
 **[前往 GitHub Releases 下載 Windows x64、Linux x86-64 或原始碼](https://github.com/Yu-Te-FFG201/201DCBot_AI_sisters_ZH/releases/latest)**
 
@@ -68,11 +68,13 @@ test -e .env || install -m 600 .env.example .env
 
 可用 `./BOT_start.sh status` 查看狀態、`./BOT_start.sh logs` 查看日誌，或用 `./BOT_start.sh stop` 停止。
 
-**OpenAI／Gemini 聊天模型**
+**OpenAI／Gemini／DeepSeek 聊天模型**
 
-Linux 原始碼常駐模式可在本機 `.env` 設定 `OPENAI_API_KEY`，預設 `OPENAI_MODEL=gpt-6-luna`。維持 `CHAT_PROVIDER=auto` 時，若有 OpenAI 金鑰便優先用 OpenAI，服務不可用時才走已設定的備援；也可填 `openai` 或 `gemini` 固定預設後端。啟用 U2501 聊天須設 `U2501_AI_ENABLED=true`。
+在新版桌面設定台勾選「啟用 AI 聊天」，填入 Gemini、OpenAI 或 DeepSeek 任一組金鑰即可。金鑰儲存後不會回傳到網頁，重新開啟設定台時留空會保留原值。設定變更後請重啟 Bot。
 
-首次設定金鑰後重啟 Bot，同步 Discord 指令。之後可用 `/chatmodel mode:openai` 或 `/chatmodel mode:gemini` 為選中的 Bot 和頻道指定模型，`mode:auto` 恢復預設。切換需要「管理頻道」權限，不更換性格設定或本機記憶庫。此設定方式不適用於目前的桌面設定台。
+Linux 原始碼常駐模式改用本機 `.env` 的 `OPENAI_API_KEY`、`GEMINI_API_KEYS` 或 `DEEPSEEK_API_KEY`。使用 `CHAT_PROVIDER=auto` 時，依序優先用 OpenAI、Gemini、DeepSeek，跳過未設定的服務。DeepSeek 可單獨使用，沿用原有額度限制。Linux 常駐模式啟用 U2501 聊天須設 `U2501_AI_ENABLED=true`。
+
+用 `/chatmodel mode:openai`、`mode:gemini` 或 `mode:deepseek` 為所選 Bot 和頻道指定模型，`mode:auto` 恢復預設。切換需要「管理頻道」權限，不更換性格設定或本機記憶庫。
 
 **更新 Linux 原始碼服務**
 

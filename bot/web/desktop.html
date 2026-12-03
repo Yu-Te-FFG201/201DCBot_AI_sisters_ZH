@@ -81,10 +81,20 @@
           <div id="hub-actions" class="actions secondary" hidden><button id="verify-hub" type="button">測試 Voice Hub</button></div>
         </section>
         <section aria-labelledby="ai-title">
-          <div class="section-title"><h2 id="ai-title">AI 聊天</h2><label class="check"><input type="checkbox" id="ai">啟用 Gemini</label></div>
+          <div class="section-title"><h2 id="ai-title">AI 聊天</h2><label class="check"><input type="checkbox" id="ai">啟用 AI 聊天</label></div>
           <div id="ai-fields" hidden>
             <label>Gemini API 金鑰 <span id="key-count"></span><textarea id="gemini" class="secret" rows="3" autocomplete="off" spellcheck="false" placeholder="每行一組金鑰" maxlength="5200"></textarea></label>
-            <div class="actions secondary"><button id="clear-gemini" type="button">清除金鑰</button></div>
+            <div class="actions secondary"><button id="clear-gemini" type="button">清除 Gemini 金鑰</button></div>
+            <div class="fields secondary">
+              <div>
+                <label>OpenAI API 金鑰<input id="openai_key" type="password" autocomplete="off" spellcheck="false" maxlength="1024"></label>
+                <button class="secondary" type="button" data-clear-ai-key="openai_key">清除 OpenAI 金鑰</button>
+              </div>
+              <div>
+                <label>DeepSeek API 金鑰<input id="deepseek_key" type="password" autocomplete="off" spellcheck="false" maxlength="1024"></label>
+                <button class="secondary" type="button" data-clear-ai-key="deepseek_key">清除 DeepSeek 金鑰</button>
+              </div>
+            </div>
             <label class="check secondary"><input type="checkbox" id="u2501_ai">啟用 U2501 的 AI 聊天</label>
             <div class="fields prompt-fields">
               <div><label>I401 提示詞<textarea id="i401_prompt" rows="7" maxlength="5000"></textarea></label><button type="button" class="secondary" data-reset-prompt="i401_prompt">恢復 I401 預設</button></div>

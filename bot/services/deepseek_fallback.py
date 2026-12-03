@@ -21,6 +21,14 @@ URL = 'https://api.deepseek.com/chat/completions'
 FALLBACK_NOTE = '(鯨魚入替中)'
 LOGGER = logging.getLogger(__name__)
 
+
+def deepseek_configuration() -> tuple[str, str]:
+    model = os.getenv('DEEPSEEK_MODEL', 'deepseek-flash').strip()
+    enabled = os.getenv('DEEPSEEK_FALLBACK_ENABLED', 'true').lower() in {'1', 'true', 'yes'}
+    key = os.getenv('DEEPSEEK_API_KEY', '').strip()
+    return (key if enabled and re.fullmatch(r'[a-zA-Z0-9._-]{1,80}', model) else ''), model
+
+
 class DeepSeekBlankResponse(KeyPoolUnavailable):
     """A paid but empty output, eligible for one budgeted repair."""
 
@@ -28,10 +36,8 @@ class DeepSeekBlankResponse(KeyPoolUnavailable):
 class DeepSeekFallback:
     def __init__(self, store, *, clock):
         self.store,self.db,self.clock=store,store.connection,clock
-        self.key=os.getenv('DEEPSEEK_API_KEY','').strip()
-        self.enabled=bool(self.key) and os.getenv('DEEPSEEK_FALLBACK_ENABLED','true').lower() in {'1','true','yes'}
-        self.model=os.getenv('DEEPSEEK_MODEL','deepseek-flash').strip()
-        if not re.fullmatch(r'[a-zA-Z0-9._-]{1,80}',self.model):self.enabled=False
+        self.key, self.model = deepseek_configuration()
+        self.enabled = bool(self.key)
         try:self.daily_limit=max(0,int(os.getenv('DEEPSEEK_DAILY_LIMIT','24')))
         except ValueError:self.daily_limit=0
         self.key_id=hashlib.sha256(self.key.encode()).hexdigest()[:16]

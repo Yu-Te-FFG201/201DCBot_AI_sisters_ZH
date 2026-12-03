@@ -16,6 +16,7 @@ from bot.runtime.process import AlreadyRunning, instance_lock, with_shutdown_sig
 from bot.runtime.startup_errors import MissingMessageContentIntent
 from bot.web_tts import WebTTSServer
 from bot.services.gemini_keys import load_key_specs
+from bot.services.deepseek_fallback import deepseek_configuration
 from bot.services.openai_chat import openai_key
 from bot.services.provider_routing import default_chat_provider
 from bot.services.chat_identity import I401, U2501, with_persona
@@ -149,7 +150,8 @@ async def main() -> None:
     validate_bot_tokens(settings)
     default_chat_provider()
     u2501_ai_enabled = os.getenv('U2501_AI_ENABLED', 'false').strip().lower() in {'1', 'true', 'yes', 'on'}
-    chat_configured = bool(openai_key() or load_key_specs())
+    deepseek_key, _ = deepseek_configuration()
+    chat_configured = bool(openai_key() or load_key_specs() or deepseek_key)
 
     music_bot = SounderBot(
         settings=settings,

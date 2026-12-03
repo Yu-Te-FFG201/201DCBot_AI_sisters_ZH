@@ -46,10 +46,11 @@ class GeminiClient:
         self.monotonic = monotonic
         self.default_provider = default_chat_provider()
         self.openai = OpenAIChat(store, clock=clock)
-        self.keys = GeminiKeyPool(store.connection, api_key, clock=clock, allow_empty=self.openai.enabled)
+        self.deepseek = DeepSeekFallback(store,clock=clock)
+        self.keys = GeminiKeyPool(store.connection, api_key, clock=clock,
+                                  allow_empty=self.openai.enabled or self.deepseek.enabled)
         self.client = httpx.AsyncClient(timeout=25)
         self.outputs = GeminiOutputLog(store.connection,clock=clock)
-        self.deepseek = DeepSeekFallback(store,clock=clock)
         self.routing = ProviderRouting(store.connection)
 
     async def close(self):
@@ -149,6 +150,8 @@ class GeminiClient:
                     raise
         if mode == 'gemini':
             return await self._generate_gemini(prepared, request_mode, event_request)
+        if not self.keys.specs and self.deepseek.enabled:
+            return await self.deepseek.generate(prepared,request_mode,event_request,client=self.client,budgets=REQUEST_BUDGETS)
         try:
             return await self._generate_gemini(prepared,request_mode,event_request)
         except (WatchQuotaExhausted,GeminiBlockedResponse):

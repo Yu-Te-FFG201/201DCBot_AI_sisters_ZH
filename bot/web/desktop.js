@@ -8,7 +8,9 @@ if (fragment) {
 }
 const session = sessionStorage.getItem('sounder-session');
 const form = byId('settings');
-const secrets = ['music_token', 'voice_token', 'hub_key'];
+const secretFlags = {music_token: 'music_configured', voice_token: 'voice_configured', hub_key: 'hub_configured',
+  openai_key: 'openai_configured', deepseek_key: 'deepseek_configured'};
+const secrets = Object.keys(secretFlags);
 const roomFields = ['dynamic_voice_trigger_channel_id', 'dynamic_voice_category_id', 'dynamic_voice_name_template'];
 const promptFields = ['i401_prompt', 'u2501_prompt'];
 let loaded = false;
@@ -63,9 +65,12 @@ function viewSettings(value) {
   for (const id of promptFields) byId(id).value = value[id] || promptDefaults[id];
   byId('key-count').textContent = value.gemini_count ? `已儲存 ${value.gemini_count} 組` : '';
   byId('clear-gemini').disabled = value.gemini_count === 0;
-  for (const [id, flag] of Object.entries({music_token: 'music_configured', voice_token: 'voice_configured', hub_key: 'hub_configured'})) {
+  for (const [id, flag] of Object.entries(secretFlags)) {
     byId(id).value = '';
     byId(id).placeholder = value[flag] ? '已儲存，留空保留' : '';
+  }
+  for (const button of document.querySelectorAll('[data-clear-ai-key]')) {
+    button.disabled = !value[secretFlags[button.dataset.clearAiKey]];
   }
   byId('gemini').value = '';
   showFields();
@@ -207,6 +212,9 @@ byId('dynamic-category').addEventListener('change', (event) => {
 });
 for (const id of roomFields.slice(0, 2)) byId(id).addEventListener('input', updateChoices);
 byId('clear-gemini').addEventListener('click', () => perform(() => save({...input(), gemini: []})));
+for (const button of document.querySelectorAll('[data-clear-ai-key]')) {
+  button.addEventListener('click', () => perform(() => save({...input(), [button.dataset.clearAiKey]: ''})));
+}
 byId('start').addEventListener('click', () => perform(async () => {
   if (!form.reportValidity()) return;
   if (edited) await save(input());

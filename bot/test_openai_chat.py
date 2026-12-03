@@ -2,11 +2,13 @@ from base64 import b64encode
 import json
 import os
 import sqlite3
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
+from bot.cogs.gemini_chat import GeminiChat
 from bot.services.adaptive_persona import AdaptivePersona
 from bot.services.chat_identity import I401, U2501
 from bot.services.chat_relationships import ChatRelationships
@@ -45,6 +47,12 @@ class OpenAIChatTests(unittest.IsolatedAsyncioTestCase):
 
     def respond(self, request):
         self.requests.append(request)
+        if request.url.host == 'api.deepseek.com':
+            self.assertEqual(request.headers['Authorization'], 'Bearer fixture-deepseek')
+            self.assertNotIn('x-goog-api-key', request.headers)
+            return httpx.Response(200, json={'choices': [
+                {'finish_reason':'stop', 'message':{'content':'DeepSeek 回覆'}}
+            ]})
         if str(request.url) == API_URL:
             self.assertEqual(request.headers['Authorization'], 'Bearer fixture-openai')
             self.assertNotIn('x-goog-api-key', request.headers)
@@ -103,6 +111,38 @@ class OpenAIChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await chat.generate([TURN]), 'Gemini 回覆')
         self.assertIn('Gemini', chat.route_label('auto'))
         self.assertEqual(await chat.generate([TURN], provider_mode='openai'), '知道了')
+
+    async def test_deepseek_only_auto_and_explicit_routes(self):
+        with patch.dict(os.environ, {'OPENAI_API_KEY':'', 'DEEPSEEK_API_KEY':'fixture-deepseek',
+                                      'DEEPSEEK_FALLBACK_ENABLED':'true', 'DEEPSEEK_MODEL':'deepseek-flash',
+                                      'DEEPSEEK_DAILY_LIMIT':'24'}):
+            chat, db = await self.make_client(gemini=False)
+        self.assertEqual(chat.keys.specs, [])
+        self.assertIn('DeepSeek', chat.route_label('auto'))
+        for mode in ('auto', 'deepseek'):
+            answer = await chat.generate([TURN], provider_mode=mode)
+            self.assertTrue(answer.startswith('DeepSeek 回覆'))
+        self.assertEqual([request.url.host for request in self.requests], ['api.deepseek.com'] * 2)
+        self.assertEqual(db.execute('SELECT provider FROM llm_provider_requests').fetchall(),
+                         [('deepseek',), ('deepseek',)])
+
+    async def test_chatmodel_switch_is_local_and_rejects_missing_keys(self):
+        with patch.dict(os.environ, {'DEEPSEEK_API_KEY':'fixture-deepseek',
+                                      'DEEPSEEK_FALLBACK_ENABLED':'true', 'DEEPSEEK_MODEL':'deepseek-flash'}):
+            chat, _ = await self.make_client(gemini=False)
+        cog = SimpleNamespace(gemini=chat, identity=I401)
+        interaction = SimpleNamespace(guild_id=1, channel_id=10, user=SimpleNamespace(id=20),
+                                      permissions=SimpleNamespace(manage_channels=True),
+                                      response=SimpleNamespace(send_message=AsyncMock()))
+        select = GeminiChat.chatmodel.callback
+        for mode in ('deepseek', 'openai', 'auto'):
+            await select(cog, interaction, mode)
+            self.assertEqual(chat.routing.get(1, 10), mode)
+            self.assertEqual(chat.routing.get(1, 11), 'auto')
+        await select(cog, interaction, 'gemini')
+        self.assertEqual(chat.routing.get(1, 10), 'auto')
+        self.assertIn('Gemini 尚未設定', interaction.response.send_message.call_args.args[0])
+        self.assertFalse(self.requests)
 
     async def test_same_structured_pipeline_and_optional_event_fields(self):
         chat, db = await self.make_client()

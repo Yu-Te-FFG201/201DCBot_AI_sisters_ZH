@@ -13,10 +13,12 @@ from bot.runtime.configuration import http_url
 from bot.services.twin_personas import I401_CORE_PERSONA, U2501_CORE_PERSONA
 
 DEFAULTS = dict(music_token='', voice_token='', tts='edge', hub_url='', hub_key='',
-                ai=False, gemini=[], panel_port=40201, cookies_file='', dynamic_voice_trigger_channel_id='',
+                ai=False, gemini=[], openai_key='', deepseek_key='', panel_port=40201,
+                cookies_file='', dynamic_voice_trigger_channel_id='',
                 dynamic_voice_category_id='', dynamic_voice_name_template="{display_name}'s room",
                 u2501_ai=False, i401_prompt='', u2501_prompt='')
-SECRET_FIELDS = ('music_token', 'voice_token', 'hub_key', 'gemini')
+SINGLE_SECRET_FIELDS = ('music_token', 'voice_token', 'hub_key', 'openai_key', 'deepseek_key')
+SECRET_FIELDS = (*SINGLE_SECRET_FIELDS, 'gemini')
 PROMPT_DEFAULTS = {'i401_prompt': I401_CORE_PERSONA, 'u2501_prompt': U2501_CORE_PERSONA}
 
 
@@ -67,9 +69,9 @@ def validate(payload: dict, previous: dict) -> dict:
     for field in DEFAULTS:
         if field in payload:
             value[field] = payload[field]
-    for field in ('music_token', 'voice_token', 'hub_key'):
+    for field in SINGLE_SECRET_FIELDS:
         raw = value[field]
-        if not isinstance(raw, str) or len(raw) > 1024 or any(c.isspace() for c in raw.strip()):
+        if not isinstance(raw, str) or len(raw) > 1024 or any(c.isspace() or ord(c) < 32 for c in raw.strip()):
             raise SettingsError('金鑰格式錯誤，請確認沒有空白或換行。')
         value[field] = raw.strip()
     if value['music_token'] and value['music_token'] == value['voice_token']:
@@ -166,6 +168,8 @@ class Profile:
         return {**{key: val for key, val in value.items() if key not in SECRET_FIELDS},
                 'music_configured': bool(value['music_token']),
                 'voice_configured': bool(value['voice_token']),
+                'openai_configured': bool(value['openai_key']),
+                'deepseek_configured': bool(value['deepseek_key']),
                 'prompt_defaults': PROMPT_DEFAULTS,
                 'hub_configured': bool(value['hub_key']), 'gemini_count': len(value['gemini'])}
 
@@ -177,8 +181,8 @@ class Profile:
         use_hub = value['tts'] == 'hub'
         if use_hub and not (value['hub_url'] and value['hub_key']):
             raise SettingsError('使用 Voice Hub 時須填寫網址與金鑰。')
-        if value['ai'] and not value['gemini']:
-            raise SettingsError('使用 AI 聊天時至少需一組 Gemini 金鑰。')
+        if value['ai'] and not (value['gemini'] or value['openai_key'] or value['deepseek_key']):
+            raise SettingsError('使用 AI 聊天時，請至少填寫 Gemini、OpenAI 或 DeepSeek 的其中一種金鑰。')
         keep = {'PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TMPDIR', 'TEMP', 'TMP',
                 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
                 'PROGRAMDATA', 'SYSTEMDRIVE', 'VIRTUAL_ENV', 'TZ'}
@@ -188,6 +192,8 @@ class Profile:
                    TTS_GATEWAY_URL=value['hub_url'] if use_hub else '',
                    TTS_GATEWAY_API_KEY=value['hub_key'] if use_hub else '',
                    GEMINI_API_KEYS=','.join(value['gemini']) if value['ai'] else '',
+                   OPENAI_API_KEY=value['openai_key'] if value['ai'] else '',
+                   DEEPSEEK_API_KEY=value['deepseek_key'] if value['ai'] else '',
                    WEB_TTS_HOST='127.0.0.1', WEB_TTS_PORT=str(value['panel_port']),
                    WEB_PUBLIC_URL=f"http://127.0.0.1:{value['panel_port']}", TRANSLATE_BACKEND='google',
                    LOCAL_REPLY_JUDGE_MODE='off', U2501_AI_ENABLED='true' if value['ai'] and value['u2501_ai'] else 'false',
