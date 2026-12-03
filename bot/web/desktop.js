@@ -85,6 +85,7 @@ function updateControls(value) {
   runtime = value;
   const state = value.state;
   const active = ['starting', 'ready', 'stopping'].includes(state);
+  const updating = ['installing', 'restarting'].includes(value.update_install);
   const intentBot = state === 'failed' && value.error?.code === 'message_content_intent'
     ? {music: '音樂／管理 Bot', voice: '語音服務 Bot'}[value.error.bot]
     : null;
@@ -93,7 +94,8 @@ function updateControls(value) {
     failed: intentBot ? '啟動失敗' : '啟動失敗 · 請查看 logs/bot.log'}[state];
   byId('intent-help').hidden = !intentBot;
   byId('intent-title').textContent = intentBot ? `${intentBot} 未開啟 Message Content Intent` : '';
-  byId('start').disabled = busy || active || !loaded;
+  form.inert = updating;
+  byId('start').disabled = busy || active || updating || !loaded;
   byId('stop').disabled = busy || !active || state === 'stopping';
   const ready = value.panel_url && state === 'ready';
   byId('operations').hidden = !ready;
@@ -109,12 +111,21 @@ function updateControls(value) {
     const update = value.release;
     const label = {checking: '正在檢查更新', available: `新版 ${update.latest} 可下載`,
       current: '已是最新版本', unpublished: '尚無公開版本', unavailable: '暫時無法檢查更新'}[update.state];
-    byId('release-status').textContent = `v${update.version} · ${label}`;
+    const canInstall = Boolean(value.can_install_updates && update.state === 'available');
+    const installLabel = {installing: '正在下載並驗證更新', restarting: '正在重新啟動設定台',
+      failed: '未能安裝更新，仍使用目前版本'}[value.update_install];
+    const constraint = canInstall && !updating
+      ? active ? '，請先停止 Bot' : value.bge === 'installing' ? '，請等本機模型安裝完成' : ''
+      : '';
+    byId('release-status').textContent = `v${update.version} · ${installLabel || label}${constraint}`;
+    byId('check-update').disabled = busy || updating || update.state === 'checking' || !loaded;
+    byId('install-update').hidden = !canInstall;
+    byId('install-update').disabled = busy || updating || active || value.bge === 'installing';
     byId('release-link').hidden = update.state !== 'available';
     if (update.state === 'available') byId('release-link').href = update.url;
   }
   byId('model-state').textContent = {available: '未安裝', installing: '下載中', installed: '已安裝', failed: '安裝失敗'}[value.bge];
-  byId('install').disabled = busy || active || ['installing', 'installed'].includes(value.bge);
+  byId('install').disabled = busy || active || updating || ['installing', 'installed'].includes(value.bge);
 }
 
 function input() {
@@ -224,6 +235,17 @@ byId('start').addEventListener('click', () => perform(async () => {
 byId('stop').addEventListener('click', () => perform(async () => {
   updateControls(await api('/api/actions/stop', {}));
   notify('Bot 已停止。');
+}));
+byId('check-update').addEventListener('click', () => perform(async () => {
+  updateControls(await api('/api/actions/check-update', {}));
+}));
+byId('install-update').addEventListener('click', () => perform(async () => {
+  if (edited) {
+    notify('請先儲存設定，再安裝更新。', true);
+    byId('message').scrollIntoView({block: 'nearest'});
+    return;
+  }
+  updateControls(await api('/api/actions/install-update', {}));
 }));
 byId('install').addEventListener('click', () => perform(async () => {
   updateControls(await api('/api/actions/install-bge', {}));

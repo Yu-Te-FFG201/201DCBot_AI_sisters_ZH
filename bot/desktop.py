@@ -7,6 +7,7 @@ from codecs import BOM_UTF8
 from contextlib import suppress
 import hmac
 import importlib
+import logging
 import os
 from pathlib import Path
 import secrets
@@ -21,7 +22,7 @@ import webbrowser
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from bot.desktop_settings import Profile, SettingsError, default_directory, validate
-from bot.desktop_updater import child_env, prepare_update
+from bot.desktop_updater import child_env, package_target, prepare_update
 from bot.release_updates import VERSION, check_release
 from bot.runtime.media_tools import find_ffmpeg, load_bundled_opus
 from bot.runtime.process import AlreadyRunning, instance_lock, with_shutdown_signals
@@ -143,12 +144,51 @@ class Launcher:
         self.key = secrets.token_urlsafe(32)
         self.worker_access = secrets.token_urlsafe(32)
         self.release = {'state': 'checking', 'version': VERSION}
+        self.release_check = asyncio.Lock()
+        self.can_install_updates = bool(getattr(sys, 'frozen', False) and package_target())
+        self.update_install = 'idle'
+        self.update_job: asyncio.Task | None = None
+        self.updated_executable: Path | None = None
+        self.update_ready = asyncio.Event()
 
     async def refresh_release(self):
-        self.release = await check_release()
+        async with self.release_check:
+            self.release = {'state': 'checking', 'version': VERSION}
+            self.release = await check_release()
+
+    def require_no_update_install(self):
+        if self.update_install in {'installing', 'restarting'}:
+            raise SettingsError('正在安裝更新，請等待設定台重新啟動。')
+
+    async def install_update(self):
+        async with self.closing:
+            self.require_no_update_install()
+            if not self.can_install_updates:
+                raise SettingsError('此執行方式僅支援檢查更新，請使用 Git 或下載發行套件。')
+            if self.worker and self.worker.returncode is None:
+                raise SettingsError('請先停止 Bot，再安裝更新。')
+            if self.model_job and not self.model_job.done():
+                raise SettingsError('請等本機模型安裝完成，再安裝更新。')
+            if self.release['state'] != 'available':
+                raise SettingsError('請先檢查更新。')
+            self.update_install = 'installing'
+            self.update_job = asyncio.create_task(self.prepare_manual_update(), name='launcher-update')
+
+    async def prepare_manual_update(self):
+        try:
+            if executable := await prepare_update(self.profile.directory):
+                self.updated_executable = executable
+                self.update_install = 'restarting'
+                self.update_ready.set()
+                return
+            await self.refresh_release()
+        except Exception:
+            logging.exception('Desktop update failed')
+        self.update_install = 'failed'
 
     async def start(self):
         async with self.closing:
+            self.require_no_update_install()
             if self.worker and self.worker.returncode is None:
                 return
             env = self.profile.worker_environment()
@@ -186,7 +226,8 @@ class Launcher:
                 raise SettingsError('仍在關閉；請等待工作完成，勿重複啟動。') from None
 
     async def status(self):
-        result = dict(state='stopped', panel_url=None, release=self.release)
+        result = dict(state='stopped', panel_url=None, release=self.release,
+                      can_install_updates=self.can_install_updates, update_install=self.update_install)
         if self.worker and self.worker.returncode is not None and self.worker.returncode != 0:
             result.update(state='failed')
             if error := worker_startup_error(self.worker.returncode):
@@ -210,6 +251,7 @@ class Launcher:
         return result
 
     async def install_model(self):
+        self.require_no_update_install()
         if self.worker and self.worker.returncode is None:
             raise SettingsError('請先停止 Bot，再安裝本機模型。')
         if self.model_job and not self.model_job.done():
@@ -316,6 +358,11 @@ def application(launcher: Launcher) -> web.Application:
             await launcher.stop()
         elif action == 'install-bge':
             await launcher.install_model()
+        elif action == 'check-update':
+            launcher.require_no_update_install()
+            await launcher.refresh_release()
+        elif action == 'install-update':
+            await launcher.install_update()
         elif action == 'verify-hub':
             return web.json_response({'models': await launcher.verify_hub()})
         else:
@@ -333,6 +380,7 @@ def application(launcher: Launcher) -> web.Application:
 async def serve(launcher: Launcher, port: int, open_browser: bool, url_file: Path | None):
     runner = web.AppRunner(application(launcher), access_log=None)
     update_task = None
+    url_file_created = False
     await runner.setup()
     try:
         await web.TCPSite(runner, '127.0.0.1', port).start()
@@ -341,17 +389,26 @@ async def serve(launcher: Launcher, port: int, open_browser: bool, url_file: Pat
         if url_file is not None:
             # Used by local integration tests, in their private temporary directory.
             with os.fdopen(os.open(url_file, os.O_WRONLY|os.O_CREAT|os.O_EXCL, 0o600), 'w') as output:
+                url_file_created = True
                 output.write(address)
         print(f'DC Sounder: {address}', flush=True)
         if open_browser:
             await asyncio.to_thread(webbrowser.open, address)
-        await asyncio.Event().wait()
+        await launcher.update_ready.wait()
+        return launcher.updated_executable
     finally:
         if update_task is not None:
             update_task.cancel()
             with suppress(asyncio.CancelledError):
                 await update_task
         await runner.cleanup()
+        if url_file_created:
+            with suppress(OSError):
+                url_file.unlink()
+        if launcher.update_job is not None and not launcher.update_job.done():
+            launcher.update_job.cancel()
+            with suppress(asyncio.CancelledError):
+                await launcher.update_job
         with suppress(SettingsError):
             await launcher.stop()
 
@@ -393,7 +450,7 @@ def main(argv=None):
                 updated = (asyncio.run(with_shutdown_signals(lambda: prepare_update(root)))
                            if getattr(sys, 'frozen', False) and not args.no_update else None)
                 if not updated:
-                    asyncio.run(with_shutdown_signals(lambda: serve(
+                    updated = asyncio.run(with_shutdown_signals(lambda: serve(
                         Launcher(Profile(root)), args.port, not args.no_browser, args.url_file)))
             if updated:
                 command = [str(updated), *arguments, '--no-update']

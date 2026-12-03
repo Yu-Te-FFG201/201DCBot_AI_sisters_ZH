@@ -4,64 +4,75 @@ import discord
 from discord.ext import commands
 
 
-MUSIC_MANAGEMENT_HELP = """音樂
-`/join` - 讓音樂機器人加入你目前所在的語音頻道。
-`/play query:<網址或搜尋文字>` - 將 YouTube/Bilibili 音訊加入播放清單。
-`/stop` - 停止播放並清空播放清單。
-`/skip` - 跳到下一首。
-`/leave` - 離開語音頻道。
-`/volume` - 查看目前音量。
-`/volume percent:<0-100>` - 設定音樂音量。
+MUSIC = (
+    ("/play query:<網址或關鍵字>", "把 YouTube／Bilibili 音訊加入播放清單。"),
+    ("/join", "加入你所在的語音頻道。"),
+    ("/skip", "跳到下一首。"),
+    ("/stop", "停止並清空播放清單。"),
+    ("/leave", "離開語音頻道。"),
+    ("/volume [percent:0–100]", "調整音樂音量；留空查看。"),
+)
+MODERATION = (
+    ("/clear amount:<1–100> [user:<成員>]", "刪除本頻道近期訊息；可只刪指定成員。需要「管理訊息」。"),
+)
+SPEECH = (
+    ("/t text:<文字> [model] [accent]", "在語音頻道朗讀；可選音色或台語腔實驗，也可用按鈕終止生成。"),
+    ("/tauto [mode] [language] [accent]", "自動朗讀你在本聊天室的後續訊息。預設中英，可選日中英或 Google 小姐；`mode:off` 關閉。"),
+    ("/trtauto [mode] [language]", "把後續訊息翻譯後朗讀，可選繁中、簡中、英或日文；`mode:off` 關閉。與 `/tauto` 共用設定。"),
+)
+CAPTIONS = (
+    ("/transnow user:<成員> [language]", "辨識同一語音頻道的指定成員，並提供字幕與翻譯網頁。"),
+    ("/transstop [user]", "結束字幕；留空會結束你啟用的字幕或自己的字幕。"),
+    ("/transgroup user1:<成員> [user2] [user3] [user4] [language]", "最多四人共用字幕網頁；辨識語言可選中、英、日或自動。"),
+    ("/transgroupstop", "結束你開啟的群組字幕；具「管理伺服器」權限者可結束本伺服器的群組字幕。"),
+)
+TRANSLATION = (
+    ("/tr target:<語言> text:<文字>", "翻譯文字。"),
+    ("/trhelp", "查看支援的語言與縮寫。"),
+)
+CHAT = (
+    ("/ask message:<文字> [fresh]", "和這台 Bot 聊天；可選擇開啟新對話。"),
+    ("/chatwatch action:start", "在目前聊天室開啟主動接話。`action:status` 查看，`action:stop` 關閉；`action:judge` 可調整判斷模式。需要「管理頻道」。"),
+    ("/chatmodel [mode]", "按頻道選擇 OpenAI、Gemini 或 DeepSeek；`mode:auto` 恢復預設，`mode:status` 查看。切換需要「管理頻道」。"),
+    ("/chatvoice action:<start/status/stop> [mode]", "邀請 Bot 在語音頻道的內建聊天室接你的文字，並以 TTS 回覆；不收聽語音。"),
+    ("/geminiquota", "查看模型用量與主動接話額度。"),
+)
+MEMORY = (
+    ("/chatprofile", "私下查看熟悉度、好感度與最近變動。"),
+    ("/chatmemory action:<操作>", "`list/save/clear` 管理長期記憶；`recent` 查看短期對話；`events/open/timeline/episode/forget` 管理事件；`persona/persona_history/persona_reset` 查看或重設性格。"),
+    ("/chatrecent", "查看短期對話與保留時間。"),
+    ("/chatevents", "查看伺服器共享事件及最近進展。"),
+    ("/chatpersona", "查看這台 Bot 的說話風格。"),
+    ("/chatstickers [action]", "查看或修正貼圖／表情符號語意庫。"),
+)
 
-管理
-`/clear amount:<1-100>` - 批量刪除文字或語音頻道聊天的近期訊息，需要「管理訊息」權限。
-`/clear amount:<1-100> user:<可選使用者>` - 只刪除指定使用者的近期訊息。
 
-動態語音
-加入指定入口語音頻道後，機器人會自動建立你的專屬臨時語音房。
-專屬房間沒人時會自動刪除。
-
-說明
-`/help` - 在目前聊天室顯示音樂與管理指令。
-"""
-
-VOICE_SERVICE_HELP = """TTS
-`/t text:<文字>` - 將文字轉成語音並播放，可用按鈕終止生成。
-`/tauto mode:<模型> language:<語言>` - 啟用自動 TTS，模型提示清單與 `/t model:` 相同，另可選擇 Google 小姐。
-`mode:Google 小姐` - 使用 Google TTS，不經 Voice Hub。
-`language:中英` 是預設值；只有選擇 `language:日中英` 才會啟用日文。
-`/tauto mode:off` - 關閉自動 TTS。
-再次選擇其他模型或語言即可更新設定。
-
-`/trtauto mode:<模型> language:<翻譯目標>` - 將後續訊息翻譯後，用指定聲線朗讀。
-翻譯目標可選繁體中文、簡體中文、英文或日文。
-`/trtauto mode:off` - 關閉翻譯自動 TTS。
-`/tauto` 與 `/trtauto` 共用設定，後呼叫的模式會取代前一個。
-
-語音字幕
-`/transnow user:<使用者> language:<語言>` - 辨識指定使用者的語音，提供字幕與翻譯網頁。
-辨識可選中文、英文、日文或自動偵測；你必須與指定使用者在同一語音頻道。
-`/transstop user:<可選使用者>` - 結束字幕。留空會結束你啟用或自己的字幕。
-使用者離開語音頻道時會自動結束。
-`/transgroup user1:<必填> user2:<選填> user3:<選填> user4:<選填> language:<語言>` - 最多四人共用一個字幕網頁，依姓名與發話時間區分。
-發起者與所有成員必須在同一個語音頻道；成員離開只結束該人的辨識。
-`/transgroupstop` - 結束你啟用的群組字幕；管理員會結束本伺服器所有群組字幕。
-
-翻譯
-`/tr target:<語言> text:<文字>` - 翻譯文字。
-`/trhelp` - 查看支援的翻譯語言縮寫。
-
-聊天記憶
-`/chatprofile` - 私下查看自己的熟悉度、好感度與最近好感變動。
-`/chatmemory action:list/save/clear` - 查看、儲存或清除自己的長期記憶。
-`/chatmemory action:recent page:<選填頁碼>` - 查看自己的短期對話、來源和剩餘保留時間。
-`/chatmemory action:events/open/timeline/episode` - 查看共享事件；單件進展加上 `event_id`，`forget` 刪除事件。
-`/chatmemory action:persona/persona_history/persona_reset` - 查看性格、調整紀錄或由管理伺服器者重設。
-原 `/chatrecent`、`/chatevents`、`/chatpersona` 仍可使用。
-
-說明
-`/help` - 在目前聊天室顯示語音服務指令。
-"""
+def help_embed(bot: commands.Bot) -> discord.Embed:
+    voice = getattr(bot, "service_role", "") == "voice-service"
+    embed = discord.Embed(
+        title="I401 語音服務指令" if voice else "U2501 音樂與管理指令",
+        color=discord.Color.blurple(),
+    )
+    groups = (
+        ("音樂", MUSIC), ("管理", MODERATION), ("語音朗讀", SPEECH), ("文字翻譯", TRANSLATION),
+        ("語音字幕", CAPTIONS), ("AI 聊天與監看", CHAT), ("聊天記憶", MEMORY),
+    )
+    for title, entries in groups:
+        lines = [
+            f"`{usage}` · {description}" for usage, description in entries
+            if bot.tree.get_command(usage.split(maxsplit=1)[0][1:]) is not None
+        ]
+        if lines:
+            embed.add_field(name=title, value="\n".join(lines), inline=False)
+    if not voice:
+        embed.add_field(name="動態語音", value="已設定入口時，加入入口頻道會建立專屬語音房；無人時自動刪除。", inline=False)
+    if bot.tree.get_command("chatwatch") is None:
+        extra = "" if voice else "，並勾選「啟用 U2501 的 AI 聊天」"
+        embed.add_field(name="尚未啟用 AI 聊天",
+                        value=f"在設定台開啟 AI 聊天並填寫任一模型金鑰{extra}。儲存後重啟 Bot，才會同步 `/chatwatch` 等指令。",
+                        inline=False)
+    embed.set_footer(text="/help · 在目前聊天室顯示這台 Bot 的指令")
+    return embed
 
 
 class Help(commands.Cog):
@@ -70,13 +81,7 @@ class Help(commands.Cog):
 
     @commands.hybrid_command(name="help", description="在目前聊天室顯示這台機器人的指令說明。")
     async def help_command(self, ctx: commands.Context) -> None:
-        is_voice_service = getattr(self.bot, "service_role", "") == "voice-service"
-        embed = discord.Embed(
-            title="DC Sounder 語音服務指令" if is_voice_service else "DC Sounder 音樂與管理指令",
-            description=VOICE_SERVICE_HELP if is_voice_service else MUSIC_MANAGEMENT_HELP,
-            color=discord.Color.blurple(),
-        )
-        await ctx.reply(embed=embed)
+        await ctx.reply(embed=help_embed(self.bot))
 
 
 async def setup(bot: commands.Bot) -> None:

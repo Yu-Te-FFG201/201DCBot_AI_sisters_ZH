@@ -18,7 +18,7 @@
 在 Ubuntu 22.04 x86-64（glibc 2.35）建置及驗證。Alpine、ARM 與較舊的發行版不在本二進位包的支援範圍。保留 `DC-Sounder` 旁的 `_internal/` 和 `media-tools/`。v0.1.3 起內附 FFmpeg 與 Opus，不必另外安裝。
 
 ```bash
-tar -xzf DC-Sounder-0.1.4-linux-x86_64.tar.gz
+tar -xzf DC-Sounder-0.1.5-linux-x86_64.tar.gz
 cd DC-Sounder
 ./DC-Sounder
 ```
@@ -101,7 +101,9 @@ Linux 原始碼常駐模式改用本機 `.env` 的 `OPENAI_API_KEY`、`GEMINI_AP
 
 從 v0.1.1 起，Windows 與 Linux 的打包版會在啟動時查詢本倉庫的最新正式 Release，自動下載對應平台的新版。比對 GitHub 提供的 SHA-256 並通過執行環境檢查後，才啟動新版。新版放在資料目錄的 `updates/` 下，不覆蓋原始程式，不會送出設定或金鑰。如果網路或驗證失敗，就啟動已安裝的版本。
 
-若要開啟目前手上的版本、不自動安裝更新，可加上 `--no-update`。以原始碼執行 `bot.desktop` 時，設定台只提示有新版，不會替換 Git 工作目錄。v0.1.0 尚不支援自動安裝，須手動下載新版；各版共用同一份本機設定，不要同時執行。
+設定台也可以按「檢查更新」。發現新版後，先儲存設定、停止雙 Bot，再按「安裝更新並重新啟動」。經下載、校驗及啟動檢查後會重新開啟設定台，不會自動啟動 Bot；使用 `--no-browser` 時請使用終端機列出的新網址。
+
+若要開啟目前手上的版本、不自動安裝更新，可加上 `--no-update`。以原始碼執行 `bot.desktop` 時，設定台可以檢查更新，但不會替換 Git 工作目錄。v0.1.0 尚不支援自動安裝，須手動下載新版；各版共用同一份本機設定，不要同時執行。
 
 Windows 的設定與資料位於 `%LOCALAPPDATA%\DC Sounder`；Linux 使用 `$XDG_DATA_HOME/dc-sounder`，未設定時是 `~/.local/share/dc-sounder`。請保留該目錄以延續設定與記憶，也不要公開其中未加密的設定、Cookie、資料庫或日誌。設定台僅供本機使用。
 

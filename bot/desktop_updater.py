@@ -1,6 +1,7 @@
 """Install verified GitHub releases beside, not over, a running launcher."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 from pathlib import Path
@@ -155,6 +156,17 @@ def probe(executable: Path, profile: Path, version: str) -> None:
         raise UpdateError('New runtime failed its startup check')
 
 
+def verify_archive(archive: Path, stage: Path, suffix: str, executable: str,
+                   profile: Path, version: str) -> Path:
+    unpack(archive, stage, suffix)
+    app = stage/'DC-Sounder'
+    binary = app/executable
+    if not binary.is_file() or binary.is_symlink() or not (app/'_internal').is_dir():
+        raise UpdateError('Incomplete application')
+    probe(binary, profile, version)
+    return app
+
+
 async def prepare_update(profile: Path) -> Path | None:
     target = package_target()
     if not target:
@@ -193,12 +205,14 @@ async def prepare_update(profile: Path) -> Path | None:
                                      trust_env=False, auto_decompress=False,
                                      headers={'User-Agent':'DC-Sounder/updater'}) as client:
                 await download(client, url, archive, digest, size)
-            unpack(archive, stage, suffix)
-            app = stage/'DC-Sounder'
-            binary = app/executable
-            if not binary.is_file() or binary.is_symlink() or not (app/'_internal').is_dir():
-                raise UpdateError('Incomplete application')
-            probe(binary, profile, version)
+            verification = asyncio.create_task(asyncio.to_thread(
+                verify_archive, archive, stage, suffix, executable, profile, version))
+            try:
+                app = await asyncio.shield(verification)
+            except asyncio.CancelledError:
+                # Keep the staging directory alive until the thread releases it.
+                await asyncio.gather(verification, return_exceptions=True)
+                raise
             destination = cache/version
             if destination.exists() or destination.is_symlink():
                 raise UpdateError('Cached version path already exists')

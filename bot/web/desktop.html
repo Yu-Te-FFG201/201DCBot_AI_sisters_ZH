@@ -28,7 +28,12 @@
           <button id="start" type="button" class="primary" disabled>啟動 Bot</button>
         </div>
       </div>
-      <div class="release-row muted"><span id="release-status" role="status"></span><a id="release-link" target="_blank" rel="noopener" hidden>查看新版下載</a></div>
+      <div class="release-row muted">
+        <span id="release-status" role="status"></span>
+        <button id="check-update" type="button" disabled>檢查更新</button>
+        <button id="install-update" type="button" hidden>安裝更新並重新啟動</button>
+        <a id="release-link" target="_blank" rel="noopener" hidden>查看新版下載</a>
+      </div>
         <section id="intent-help" aria-labelledby="intent-title" hidden>
           <h2 id="intent-title" role="status"></h2>
           <ol>
