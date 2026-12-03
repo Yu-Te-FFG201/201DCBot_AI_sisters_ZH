@@ -1,4 +1,4 @@
-"""Build a one-folder package for the current OS; FFmpeg is installed separately."""
+"""Build a one-folder application for the current OS."""
 import argparse
 from pathlib import Path
 import subprocess

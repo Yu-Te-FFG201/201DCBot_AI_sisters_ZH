@@ -8,18 +8,17 @@
 
 ### Windows x64
 
-1. 下載 `DC-Sounder-版本-windows-x64.zip` 並完整解壓。保留 `DC-Sounder.exe` 旁的 `_internal/`。不必另外安裝 Python。
-2. 安裝 FFmpeg，確認 `ffmpeg` 可從命令列執行。YouTube 的部分影片可能另需 yt-dlp 支援的 [JavaScript 執行環境](https://github.com/yt-dlp/yt-dlp/wiki/EJS)。
+1. 下載 `DC-Sounder-版本-windows-x64.zip` 並完整解壓。保留 `DC-Sounder.exe` 旁的 `_internal/` 和 `media-tools/`。v0.1.3 起內附 FFmpeg，不必另外安裝 Python 或 FFmpeg，也不需要設定 PATH。
+2. YouTube 的部分影片可能另需 yt-dlp 支援的 [JavaScript 執行環境](https://github.com/yt-dlp/yt-dlp/wiki/EJS)。
 3. 在 [Discord Developer Portal](https://discord.com/developers/applications) 建立並邀請兩個 Bot。需要發話、加入語音或管理頻道時，給予相應權限。語音 Bot 須啟用 Message Content Intent；若開啟 U2501 的 AI 聊天，音樂／管理 Bot 也要啟用。
 4. 開啟 `DC-Sounder.exe`，在自動開啟的本機設定台輸入兩組 Bot Token，儲存並啟動。不要在兩台電腦同時使用相同 Token。
 
 ### Linux x86-64
 
-在 Ubuntu 22.04 x86-64（glibc 2.35）建置及驗證。Alpine、ARM 與較舊的發行版不在本二進位包的支援範圍。保留 `DC-Sounder` 旁的 `_internal/`，不必另外安裝 Python。
+在 Ubuntu 22.04 x86-64（glibc 2.35）建置及驗證。Alpine、ARM 與較舊的發行版不在本二進位包的支援範圍。保留 `DC-Sounder` 旁的 `_internal/` 和 `media-tools/`。v0.1.3 起內附 FFmpeg 與 Opus，不必另外安裝。
 
 ```bash
-sudo apt install ffmpeg libopus0
-tar -xzf DC-Sounder-0.1.2-linux-x86_64.tar.gz
+tar -xzf DC-Sounder-0.1.3-linux-x86_64.tar.gz
 cd DC-Sounder
 ./DC-Sounder
 ```
@@ -28,7 +27,7 @@ cd DC-Sounder
 
 ### 從原始碼執行
 
-`main` 提供 DCBOT 原始碼。要取得和 `v0.1.2` 對應的原始碼，可切換到 `v0.1.2` 標籤，或從 Release 下載 `DC-Sounder-0.1.2-source.tar.gz`。
+`main` 提供 DCBOT 原始碼。要取得和發行版對應的原始碼，可切換至對應標籤，或從 Release 下載 `DC-Sounder-版本-source.tar.gz`。
 
 使用 Python 3.11、Git 和 FFmpeg，在專案目錄建立虛擬環境，安裝 `requirements.txt` 後執行 `bot.desktop`。下例為 Linux；Windows 請使用 `.venv\Scripts\python.exe`。
 
@@ -39,6 +38,10 @@ python3.11 -m venv .venv
 ```
 
 也可由原始碼建置本機二進位包：另安裝 PyInstaller 6.22.3，執行 `python deploy/build_desktop.py --public`，再執行 `python deploy/package_public_desktop.py`。要在各自的作業系統建置，產物位於 `dist/desktop/`。
+
+要附帶媒體工具，請先在 Ubuntu 22.04 x86-64 的建置環境安裝 `build-essential gcc-mingw-w64-x86-64-posix nasm pkg-config libssl-dev libopus0 xz-utils curl ca-certificates`，執行 `bash deploy/build_portable_ffmpeg.sh /path/to/media-build`。打包時以 `--media-dir` 指定該輸出目錄下的平台子目錄（`windows` 或 `linux`）。未指定時，包內沒有 FFmpeg，仍需使用系統版本。
+
+DC Sounder 以獨立程序呼叫 [FFmpeg](https://ffmpeg.org/)。發行套件中的 FFmpeg 採 LGPL 3.0 或更新版本，不包含 GPL 或非自由元件。授權和建置設定放在 `media-tools/`，對應的 FFmpeg 原始碼封存檔隨同 Release 提供。
 
 原始碼含 `stt/` 的獨立語音辨識 API 及其依賴清單，不包含模型、語音資料或其他推論服務的部署私有設定。預編譯的 Windows 與 Linux 包都不會自動部署這些 API。
 

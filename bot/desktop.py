@@ -9,7 +9,6 @@ import importlib
 import os
 from pathlib import Path
 import secrets
-import shutil
 import socket
 import subprocess
 import sys
@@ -22,6 +21,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from bot.desktop_settings import Profile, SettingsError, default_directory, validate
 from bot.desktop_updater import child_env, prepare_update
 from bot.release_updates import VERSION, check_release
+from bot.runtime.media_tools import find_ffmpeg, load_bundled_opus
 from bot.runtime.process import AlreadyRunning, instance_lock, with_shutdown_signals
 from deploy.install_semantic_search import ASSETS, install
 
@@ -47,9 +47,19 @@ def check_runtime() -> int:
         print('Taiwan Guoyu runtime check failed.', file=sys.stderr)
         return 1
     assets = all((STATIC/file).is_file() for file in ('desktop.html', 'desktop.js', 'desktop.css', 'index.html'))
-    if not discord.opus.is_loaded():
-        discord.opus.Encoder()
-    ffmpeg = shutil.which('ffmpeg') is not None
+    load_bundled_opus()
+    discord.opus.Encoder()
+    executable = find_ffmpeg()
+    ffmpeg = False
+    if executable:
+        try:
+            ffmpeg = subprocess.run(
+                [executable, '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+                 'sine=frequency=440', '-t', '0.05', '-f', 's16le', '-ar', '48000', '-ac', '2', '-'],
+                stdout=subprocess.PIPE, check=True, timeout=10,
+            ).stdout != b''
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f'FFmpeg runtime check failed: {exc}', file=sys.stderr)
     print(f'Extensions and Opus OK; web assets: {assets}; FFmpeg: {ffmpeg}')
     print(f'Version: {VERSION}')
     return 0 if assets and ffmpeg else 1
@@ -79,6 +89,7 @@ def wait_for_parent_input() -> None:
 
 async def run_worker():
     from bot.main import main
+    load_bundled_opus()
     loop = asyncio.get_running_loop()
     stop = asyncio.Event()
 
@@ -125,8 +136,10 @@ class Launcher:
                 return
             env = self.profile.worker_environment()
             env['DC_SOUNDER_LAUNCHER_KEY'] = self.worker_access
-            if not shutil.which('ffmpeg'):
-                raise SettingsError('找不到 FFmpeg，請先安裝並加入 PATH。')
+            executable = find_ffmpeg()
+            if not executable:
+                raise SettingsError('找不到 FFmpeg。請完整解壓發行套件；若從原始碼執行，請安裝 FFmpeg。')
+            env['FFMPEG_EXECUTABLE'] = str(Path(executable).resolve())
             port = int(env['WEB_TTS_PORT'])
             try:
                 with socket.socket() as check:

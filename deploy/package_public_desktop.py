@@ -1,6 +1,7 @@
 """Archive a native x86-64 one-folder build and collect third-party notices."""
 from __future__ import annotations
 
+import argparse
 import ast
 import hashlib
 from importlib import metadata
@@ -26,6 +27,9 @@ def files_for_release(folder: Path):
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--media-dir', type=Path, help='Media payload from build_portable_ffmpeg.sh')
+    args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     version = next(node.value.value for node in ast.parse((root/'bot/release_updates.py').read_text(encoding='utf-8')).body
                    if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id == 'VERSION')
@@ -36,6 +40,17 @@ def main() -> None:
     executable = 'DC-Sounder.exe' if windows else 'DC-Sounder'
     if not (folder/executable).is_file() or not (folder/'_internal').is_dir():
         raise RuntimeError('Expected a complete native one-folder build')
+    if args.media_dir is not None:
+        payload = ['ffmpeg.exe' if windows else 'ffmpeg', 'FFmpeg-LICENSE.txt',
+                   'FFmpeg-GPLv3.txt', 'FFmpeg-BUILD.txt']
+        if not windows:
+            payload += ['libopus.so.0', 'Opus-LICENSE.txt']
+        if not all((args.media_dir/name).is_file() for name in payload):
+            raise RuntimeError('Expected a complete media payload for the current platform')
+        media = folder/'media-tools'
+        media.mkdir(exist_ok=True)
+        for name in payload:
+            shutil.copy2(args.media_dir/name, media/name)
     notices = folder/'third-party-notices'
     notices.mkdir(exist_ok=True)
     for dist in metadata.distributions():

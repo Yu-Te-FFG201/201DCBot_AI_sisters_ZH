@@ -14,7 +14,7 @@ numpy>=1.26,<3
 onnxruntime>=1.18,<2
 tokenizers>=0.20,<0.22
 soxr>=0.5,<2
-tzdata; sys_platform == "win32"
+tzdata
 
 # Optional local/GPU features. Install these when you want CUDA TTS/translation:
 # TTS>=0.22.0
