@@ -80,8 +80,14 @@ function updateControls(value) {
   runtime = value;
   const state = value.state;
   const active = ['starting', 'ready', 'stopping'].includes(state);
+  const intentBot = state === 'failed' && value.error?.code === 'message_content_intent'
+    ? {music: '音樂／管理 Bot', voice: '語音服務 Bot'}[value.error.bot]
+    : null;
   byId('state').dataset.state = state;
-  byId('state').textContent = {stopped: '未啟動', starting: '啟動中', ready: '雙 Bot 已就緒', stopping: '關閉中', failed: '啟動失敗 · 請查看 logs/bot.log'}[state];
+  byId('state').textContent = {stopped: '未啟動', starting: '啟動中', ready: '雙 Bot 已就緒', stopping: '關閉中',
+    failed: intentBot ? '啟動失敗' : '啟動失敗 · 請查看 logs/bot.log'}[state];
+  byId('intent-help').hidden = !intentBot;
+  byId('intent-title').textContent = intentBot ? `${intentBot} 未開啟 Message Content Intent` : '';
   byId('start').disabled = busy || active || !loaded;
   byId('stop').disabled = busy || !active || state === 'stopping';
   const ready = value.panel_url && state === 'ready';

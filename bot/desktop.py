@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from codecs import BOM_UTF8
 from contextlib import suppress
 import hmac
 import importlib
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import webbrowser
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
@@ -23,6 +25,7 @@ from bot.desktop_updater import child_env, prepare_update
 from bot.release_updates import VERSION, check_release
 from bot.runtime.media_tools import find_ffmpeg, load_bundled_opus
 from bot.runtime.process import AlreadyRunning, instance_lock, with_shutdown_signals
+from bot.runtime.startup_errors import MissingMessageContentIntent, worker_startup_error
 from deploy.install_semantic_search import ASSETS, install
 
 STATIC = Path(__file__).resolve().parent/'web'
@@ -32,6 +35,20 @@ def worker_command(mode: str) -> tuple[str, ...]:
     if getattr(sys, 'frozen', False):
         return sys.executable, mode
     return sys.executable, '-m', 'bot.desktop', mode
+
+
+def open_worker_log(directory: Path):
+    directory.mkdir(exist_ok=True)
+    path = directory/'bot.log'
+    if path.exists():
+        with path.open('rb') as old_log:
+            prefix = old_log.read(len(BOM_UTF8))
+        if prefix and prefix != BOM_UTF8:
+            # Older Windows workers used the host code page for redirected output.
+            path.rename(directory/f'bot.pre-utf8-{time.time_ns()}.log')
+    if not path.exists() or not path.stat().st_size:
+        path.write_bytes(BOM_UTF8)
+    return path.open('ab')
 
 
 def check_runtime() -> int:
@@ -147,10 +164,9 @@ class Launcher:
             except OSError:
                 raise SettingsError('控制面板連接埠已被使用。') from None
             log_dir = self.profile.directory/'logs'
-            log_dir.mkdir(exist_ok=True)
             env['PYTHONPATH'] = str(STATIC.parent.parent)
             kwargs = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {}
-            with (log_dir/'bot.log').open('ab') as output:
+            with open_worker_log(log_dir) as output:
                 self.worker = await asyncio.create_subprocess_exec(
                     *worker_command('--worker'), cwd=self.profile.directory, env=env,
                     stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT, **kwargs,
@@ -173,6 +189,8 @@ class Launcher:
         result = dict(state='stopped', panel_url=None, release=self.release)
         if self.worker and self.worker.returncode is not None and self.worker.returncode != 0:
             result.update(state='failed')
+            if error := worker_startup_error(self.worker.returncode):
+                result['error'] = error
         elif self.worker and self.worker.returncode is None:
             result.update(state='stopping' if self.stop_pending else 'starting')
             if not self.stop_pending:
@@ -356,11 +374,18 @@ def main(argv=None):
             os.environ['DC_SOUNDER_PROFILE_DIR'] = str(args.data_dir or default_directory())
             return check_runtime()
         if args.worker:
+            for stream in (sys.stdout, sys.stderr):
+                if stream is not None:
+                    stream.reconfigure(encoding='utf-8', errors='backslashreplace')
             if not os.environ.get('DC_SOUNDER_PROFILE_DIR'):
                 return 2
             root = Path(os.environ['DC_SOUNDER_PROFILE_DIR'])
             with instance_lock(root/'logs'/'dc_sounder.instance.lock'):
-                asyncio.run(with_shutdown_signals(run_worker))
+                try:
+                    asyncio.run(with_shutdown_signals(run_worker))
+                except MissingMessageContentIntent as exc:
+                    traceback.print_exc()
+                    return exc.exit_code
         else:
             root = (args.data_dir or default_directory()).resolve()
             root.mkdir(mode=0o700, parents=True, exist_ok=True)

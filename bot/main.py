@@ -13,6 +13,7 @@ from discord.ext import commands
 from bot.config import PROJECT_ROOT, Settings, load_settings
 from bot.runtime.configuration import validate_bot_tokens
 from bot.runtime.process import AlreadyRunning, instance_lock, with_shutdown_signals
+from bot.runtime.startup_errors import MissingMessageContentIntent
 from bot.web_tts import WebTTSServer
 from bot.services.gemini_keys import load_key_specs
 from bot.services.openai_chat import openai_key
@@ -130,14 +131,13 @@ async def start_bot(
     bot: SounderBot,
     token: str,
     display_name: str,
+    *,
+    role: str,
 ) -> None:
     try:
         await bot.start(token)
     except discord.errors.PrivilegedIntentsRequired as exc:
-        raise RuntimeError(
-            f"{display_name} 缺少 Discord 特權 Intent。請到 Discord Developer Portal 的 "
-            "Bot 頁面開啟 Message Content Intent，再重新啟動。"
-        ) from exc
+        raise MissingMessageContentIntent(role, display_name) from exc
 
 
 async def main() -> None:
@@ -206,8 +206,8 @@ async def main() -> None:
             resources.push_async_callback(web_server.stop)
             await web_server.start()
         await run_services(
-            music_bot=start_bot(music_bot, settings.music_bot_token, "音樂／管理 Bot"),
-            voice_bot=start_bot(voice_bot, settings.voice_bot_token, "語音服務 Bot"),
+            music_bot=start_bot(music_bot, settings.music_bot_token, "音樂／管理 Bot", role="music"),
+            voice_bot=start_bot(voice_bot, settings.voice_bot_token, "語音服務 Bot", role="voice"),
         )
 
 

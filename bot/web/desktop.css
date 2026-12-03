@@ -45,6 +45,8 @@ button:hover:not(:disabled), .button:hover { filter: brightness(1.14); }
 #state[data-state='starting']::before, #state[data-state='stopping']::before { background: #edc77b; }
 summary { color: var(--green); cursor: pointer; }
 .release-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 14px; }
+#intent-title { color: #ffb4a9; }
+#intent-help ol { margin: 8px 0 0; padding-inline-start: 22px; }
 .prompt-fields { margin-top: 8px; }
 .footer-actions { padding: 16px 0 24px; border-top: 1px solid var(--line); }
 output { color: var(--muted); overflow-wrap: anywhere; }

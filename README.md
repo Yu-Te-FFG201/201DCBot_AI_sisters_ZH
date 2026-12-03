@@ -103,6 +103,8 @@ Linux 原始碼常駐模式可在本機 `.env` 設定 `OPENAI_API_KEY`，預設 
 
 Windows 的設定與資料位於 `%LOCALAPPDATA%\DC Sounder`；Linux 使用 `$XDG_DATA_HOME/dc-sounder`，未設定時是 `~/.local/share/dc-sounder`。請保留該目錄以延續設定與記憶，也不要公開其中未加密的設定、Cookie、資料庫或日誌。設定台僅供本機使用。
 
+Bot 日誌寫入資料目錄內的 `logs/bot.log`（UTF-8）。第一次使用 UTF-8 日誌時，舊日誌會保留為 `logs/bot.pre-utf8-*.log`。若 Discord 拒絕 Bot 使用 Message Content Intent，設定台會顯示受影響的 Bot 與開啟步驟。
+
 這是未簽章的測試版，附 SHA-256 可供核對。第三方授權及通知見下載包內的 `third-party-notices/`。公開內容不含正式部署的 Git 歷史、個人設定、Cookie、資料庫、記錄、模型或角色音訊。公開原始碼不代表已選定專案的開源授權。
 
 ## Taiwan Guoyu spoken-spelling experiment
