@@ -1,4 +1,4 @@
-"""Build a Gemini batch, account for bounded failover, decode one final response."""
+"""Route local chat context to one provider and account for bounded failover."""
 from __future__ import annotations
 from bot.services.round_runtime import timed_post
 import asyncio
@@ -9,14 +9,15 @@ from bot.services.chat_identity import ChatIdentity, get_identity
 from bot.services.conversation_store import ConversationStore
 from bot.services.gemini_output import GeminiOutputLog, GeminiInvalidResponse, GeminiEmptyResponse
 from bot.services.deepseek_fallback import DeepSeekFallback
-from bot.services.provider_routing import ProviderRouting
+from bot.services.openai_chat import OpenAIChat, OpenAIUnavailable
+from bot.services.provider_routing import PROVIDER_MODES, ProviderRouting, default_chat_provider
 from bot.services.gemini_keys import GeminiKeyPool, KeySpec, KeyPoolUnavailable
 from bot.services.gemini_request import GeminiRequestBuilder
 from bot.services.gemini_response import GeminiResponseDecoder
 from bot.services.chat_config import (
     API_URL, WATCHED_REQUEST, PROACTIVE_REQUEST_LIMIT, PROACTIVE_WINDOW,
     INVITED_WINDOW, INVITED_REQUEST, INVITED_REQUEST_LIMIT, VOICE_WATCH_REQUEST, VOICE_WATCH_LIMIT, VOICE_WATCH_WINDOW,
-    IMAGE_WATCH_REQUEST, IMAGE_WATCH_LIMIT, IMAGE_WATCH_WINDOW,
+    IMAGE_WATCH_REQUEST, IMAGE_WATCH_LIMIT, IMAGE_WATCH_WINDOW, MODEL,
 )
 
 class WatchQuotaExhausted(KeyPoolUnavailable):
@@ -43,7 +44,9 @@ class GeminiClient:
         self.identity = identity or get_identity()
         self.clock = clock
         self.monotonic = monotonic
-        self.keys = GeminiKeyPool(store.connection, api_key, clock=clock)
+        self.default_provider = default_chat_provider()
+        self.openai = OpenAIChat(store, clock=clock)
+        self.keys = GeminiKeyPool(store.connection, api_key, clock=clock, allow_empty=self.openai.enabled)
         self.client = httpx.AsyncClient(timeout=25)
         self.outputs = GeminiOutputLog(store.connection,clock=clock)
         self.deepseek = DeepSeekFallback(store,clock=clock)
@@ -51,6 +54,28 @@ class GeminiClient:
 
     async def close(self):
         await self.client.aclose()
+
+    def effective_mode(self, provider_mode: str) -> str:
+        if provider_mode not in PROVIDER_MODES:
+            raise ValueError('Invalid provider mode')
+        return self.default_provider if provider_mode == 'auto' else provider_mode
+
+    def route_label(self, provider_mode: str) -> str:
+        mode = self.effective_mode(provider_mode)
+        if mode == 'openai':
+            label = f'只用 OpenAI `{self.openai.model}`'
+        elif mode == 'gemini':
+            label = f'只用 Gemini `{MODEL}`'
+        elif mode == 'deepseek':
+            label = '強制 DeepSeek（不先呼叫其他模型）'
+        else:
+            providers = ([f'OpenAI `{self.openai.model}`'] if self.openai.enabled else [])
+            if self.keys.specs:
+                providers.append(f'Gemini `{MODEL}`')
+            if self.deepseek.enabled:
+                providers.append('DeepSeek')
+            label = ' → '.join(providers) or '未設定模型'
+        return f'使用預設（{label}）' if provider_mode == 'auto' else label
 
     async def request_with_failover(self, payload, request_mode, *, before_attempt=None, on_reserved=None):
         """No same-key retry, no sleep, no quota reset, at most 60 seconds per batch."""
@@ -109,9 +134,21 @@ class GeminiClient:
             messages, request_mode=request_mode, context=context, first_invited=first_invited,
             event_request=event_request, idle_voice=idle_voice, image=image, high_resolution=high_resolution,
         )
-        if provider_mode not in {'auto','deepseek'}:raise ValueError('Invalid provider mode')
-        if provider_mode=='deepseek':
+        mode = self.effective_mode(provider_mode)
+        if mode == 'deepseek':
             return await self.deepseek.generate(prepared,request_mode,event_request,client=self.client,budgets=REQUEST_BUDGETS)
+        if mode == 'openai' or (mode == 'auto' and self.openai.enabled):
+            if request_mode in REQUEST_BUDGETS:
+                limit, window = REQUEST_BUDGETS[request_mode]
+                if self.store.request_usage(self.clock(), request_mode, window)[0] >= limit:
+                    raise WatchQuotaExhausted('主動接話額度已用完，請用 /geminiquota 查看。')
+            try:
+                return await self.openai.generate(prepared, request_mode, event_request, client=self.client)
+            except OpenAIUnavailable:
+                if mode == 'openai' or not (self.keys.specs or self.deepseek.enabled):
+                    raise
+        if mode == 'gemini':
+            return await self._generate_gemini(prepared, request_mode, event_request)
         try:
             return await self._generate_gemini(prepared,request_mode,event_request)
         except (WatchQuotaExhausted,GeminiBlockedResponse):

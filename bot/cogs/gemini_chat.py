@@ -887,22 +887,27 @@ class GeminiChat(commands.Cog):
             await interaction.response.send_message('asset_id 請填數字 ID。',ephemeral=True);return
         await self.sticker_commands.dispatch(interaction,action,asset_id=ident,kind=kind,text=text,page=page)
 
-    @app_commands.command(name="chatmodel", description="查看或切換本頻道使用 Gemini 自動備援／強制 DeepSeek。")
+    @app_commands.command(name="chatmodel", description="查看或切換本頻道的聊天模型：OpenAI、Gemini 或 DeepSeek。")
     @app_commands.guild_only()
     @app_commands.default_permissions(manage_channels=True)
+    @app_commands.describe(mode="選擇模型；auto 恢復 .env 的預設偏好。")
     async def chatmodel(self, interaction: discord.Interaction,
-                        mode: Literal["status", "auto", "deepseek"] = "status") -> None:
+                        mode: Literal["status", "auto", "openai", "gemini", "deepseek"] = "status") -> None:
         if mode!='status':
             if not interaction.permissions.manage_channels:
                 await interaction.response.send_message('切換需要「管理頻道」權限。',ephemeral=True)
                 return
-            if mode=='deepseek' and not self.gemini.deepseek.enabled:
-                await interaction.response.send_message('DeepSeek 尚未設定或已停用，沒有更改本頻道設定。',ephemeral=True)
+            configured = {'openai': self.gemini.openai.enabled,
+                          'gemini': bool(self.gemini.keys.specs), 'deepseek': self.gemini.deepseek.enabled}
+            if mode in configured and not configured[mode]:
+                name = {'openai': 'OpenAI', 'gemini': 'Gemini', 'deepseek': 'DeepSeek'}[mode]
+                await interaction.response.send_message(
+                    f'{name} 尚未設定或已停用，沒有更改本頻道設定。', ephemeral=True)
                 return
             self.gemini.routing.set(interaction.guild_id,interaction.channel_id,mode,interaction.user.id)
         current=self.gemini.routing.get(interaction.guild_id,interaction.channel_id)
-        label='強制 DeepSeek（不先呼叫 Gemini）' if current=='deepseek' else 'Gemini 優先，失敗自動備援 DeepSeek'
-        await interaction.response.send_message('本頻道模型：'+label+'。\n'+self.gemini.deepseek.status(),
+        label = self.gemini.route_label(current)
+        await interaction.response.send_message(f'{self.identity.name} 本頻道模型：{label}。\n'+self.gemini.openai.status(),
                                                ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
     @app_commands.command(name="geminiquota", description="查看此機器人記錄的模型用量與主動接話額度。")
@@ -930,10 +935,11 @@ class GeminiChat(commands.Cog):
             lines.append("最近 60 秒有請求尚無 token 用量，暫時無法估算剩餘額度。")
         lines.append(f"專案正式用量與上限請看 [Google AI Studio](https://aistudio.google.com/rate-limit)。這裡只統計 {self.identity.name} 發出的請求。")
         lines.append(self.gemini.outputs.summary())
+        lines.append(self.gemini.openai.status())
         lines.append(self.gemini.deepseek.status())
         lines.append(f"靜態貼圖建庫還可用 {self.asset_learning.remaining()}/2 次API嘗試（滾動24小時；最多4張／批）")
         route=self.gemini.routing.get(getattr(interaction,'guild_id',None),getattr(interaction,'channel_id',None))
-        lines.append('本頻道路由：'+('強制 DeepSeek' if route=='deepseek' else 'Gemini 優先，自動備援'))
+        lines.append('本頻道路由：'+self.gemini.route_label(route))
         key_lines = self.gemini.keys.status_lines()
         key_lines.append("同群組共用專案額度。失敗自動換可用金鑰，每把每輪最多一次、Gemini 最多等候 60 秒，DeepSeek 備援另最多 25 秒；每次嘗試計入原額度。")
         await interaction.response.send_message("\n".join(lines), ephemeral=True,

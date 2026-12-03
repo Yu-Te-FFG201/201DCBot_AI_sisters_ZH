@@ -42,11 +42,11 @@ class KeyPoolUnavailable(ValueError):
 
 
 class GeminiKeyPool:
-    def __init__(self, connection, specs, *, clock=time):
+    def __init__(self, connection, specs, *, clock=time, allow_empty=False):
         self.connection, self.clock = connection, clock
         specs = [KeySpec(specs)] if isinstance(specs, str) else specs
         self.specs = list({s.id:s for s in specs if s.secret.strip()}.values())
-        if not self.specs:
+        if not self.specs and not allow_empty:
             raise ValueError('No Gemini API keys configured')
         connection.executescript('''
             CREATE TABLE IF NOT EXISTS gemini_key_state (
@@ -85,6 +85,8 @@ class GeminiKeyPool:
         return rows
 
     def choose(self, excluded=()):
+        if not self.specs:
+            raise KeyPoolUnavailable('Gemini 尚未設定金鑰；本次沒有發送請求。')
         rows = self.snapshot()
         available = [i for i,r in enumerate(rows) if r['state']=='available' and self.specs[i].id not in excluded]
         if not available:

@@ -15,6 +15,8 @@ from bot.runtime.configuration import validate_bot_tokens
 from bot.runtime.process import AlreadyRunning, instance_lock, with_shutdown_signals
 from bot.web_tts import WebTTSServer
 from bot.services.gemini_keys import load_key_specs
+from bot.services.openai_chat import openai_key
+from bot.services.provider_routing import default_chat_provider
 from bot.services.chat_identity import I401, U2501, with_persona
 from bot.services.twin_routing import TwinRouter
 from bot.services.twin_consultation import TwinConsultations
@@ -145,13 +147,15 @@ async def main() -> None:
     )
     settings = load_settings()
     validate_bot_tokens(settings)
+    default_chat_provider()
     u2501_ai_enabled = os.getenv('U2501_AI_ENABLED', 'false').strip().lower() in {'1', 'true', 'yes', 'on'}
+    chat_configured = bool(openai_key() or load_key_specs())
 
     music_bot = SounderBot(
         settings=settings,
         service_role="music-management",
         extensions=(*MUSIC_MANAGEMENT_COGS, 'bot.cogs.tts', 'bot.cogs.gemini_chat')
-        if u2501_ai_enabled and load_key_specs() else MUSIC_MANAGEMENT_COGS,
+        if u2501_ai_enabled and chat_configured else MUSIC_MANAGEMENT_COGS,
         activity_type=settings.music_bot_activity_type,
         activity_name=settings.music_bot_activity_name,
         intents=build_intents(message_content=u2501_ai_enabled),
@@ -161,7 +165,7 @@ async def main() -> None:
         service_role="voice-service",
         extensions=(
             (*VOICE_SERVICE_COGS, "bot.cogs.gemini_chat")
-            if load_key_specs()
+            if chat_configured
             else VOICE_SERVICE_COGS
         ),
         activity_type=settings.voice_bot_activity_type,

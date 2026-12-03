@@ -12,6 +12,7 @@ import sys
 
 from bot.config import PROJECT_ROOT, load_settings
 from bot.runtime.configuration import ConfigurationError, http_url, validate_bot_tokens
+from bot.services.provider_routing import default_chat_provider
 
 
 def panel_health(settings) -> dict:
@@ -92,6 +93,7 @@ def main(argv=None) -> int:
     try:
         settings = load_settings()
         validate_bot_tokens(settings)
+        default_chat_provider()
         checks = [dict(name='configuration', status='ok', message='組態格式及雙 Bot 金鑰設定通過。')]
         checks.extend(inspect_environment(settings))
         if args.health:
