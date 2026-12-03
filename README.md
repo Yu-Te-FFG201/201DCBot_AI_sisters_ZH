@@ -18,7 +18,7 @@
 在 Ubuntu 22.04 x86-64（glibc 2.35）建置及驗證。Alpine、ARM 與較舊的發行版不在本二進位包的支援範圍。保留 `DC-Sounder` 旁的 `_internal/` 和 `media-tools/`。v0.1.3 起內附 FFmpeg 與 Opus，不必另外安裝。
 
 ```bash
-tar -xzf DC-Sounder-0.1.3-linux-x86_64.tar.gz
+tar -xzf DC-Sounder-0.1.4-linux-x86_64.tar.gz
 cd DC-Sounder
 ./DC-Sounder
 ```
