@@ -19,7 +19,7 @@
 
 ```bash
 sudo apt install ffmpeg libopus0
-tar -xzf DC-Sounder-0.1.1-linux-x86_64.tar.gz
+tar -xzf DC-Sounder-0.1.2-linux-x86_64.tar.gz
 cd DC-Sounder
 ./DC-Sounder
 ```
@@ -28,7 +28,7 @@ cd DC-Sounder
 
 ### 從原始碼執行
 
-`main` 提供 DCBOT 原始碼。要取得和 `v0.1.1` 對應的原始碼，可切換到 `v0.1.1` 標籤，或從 Release 下載 `DC-Sounder-0.1.1-source.tar.gz`。
+`main` 提供 DCBOT 原始碼。要取得和 `v0.1.2` 對應的原始碼，可切換到 `v0.1.2` 標籤，或從 Release 下載 `DC-Sounder-0.1.2-source.tar.gz`。
 
 使用 Python 3.11、Git 和 FFmpeg，在專案目錄建立虛擬環境，安裝 `requirements.txt` 後執行 `bot.desktop`。下例為 Linux；Windows 請使用 `.venv\Scripts\python.exe`。
 
@@ -96,7 +96,7 @@ Linux 原始碼常駐模式可在本機 `.env` 設定 `OPENAI_API_KEY`，預設 
 
 從 v0.1.1 起，Windows 與 Linux 的打包版會在啟動時查詢本倉庫的最新正式 Release，自動下載對應平台的新版。比對 GitHub 提供的 SHA-256 並通過執行環境檢查後，才啟動新版。新版放在資料目錄的 `updates/` 下，不覆蓋原始程式，不會送出設定或金鑰。如果網路或驗證失敗，就啟動已安裝的版本。
 
-若要開啟目前手上的版本、不自動安裝更新，可加上 `--no-update`。以原始碼執行 `bot.desktop` 時，設定台只提示有新版，不會替換 Git 工作目錄。已使用 v0.1.0 者須先手動下載 v0.1.1；兩版共用同一份本機設定，不要同時執行。
+若要開啟目前手上的版本、不自動安裝更新，可加上 `--no-update`。以原始碼執行 `bot.desktop` 時，設定台只提示有新版，不會替換 Git 工作目錄。v0.1.0 尚不支援自動安裝，須手動下載新版；各版共用同一份本機設定，不要同時執行。
 
 Windows 的設定與資料位於 `%LOCALAPPDATA%\DC Sounder`；Linux 使用 `$XDG_DATA_HOME/dc-sounder`，未設定時是 `~/.local/share/dc-sounder`。請保留該目錄以延續設定與記憶，也不要公開其中未加密的設定、Cookie、資料庫或日誌。設定台僅供本機使用。
 

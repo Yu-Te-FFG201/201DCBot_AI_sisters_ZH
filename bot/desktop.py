@@ -37,11 +37,15 @@ def worker_command(mode: str) -> tuple[str, ...]:
 def check_runtime() -> int:
     from zoneinfo import ZoneInfo
     from bot.main import MUSIC_MANAGEMENT_COGS, VOICE_SERVICE_COGS
+    from bot.services.taiwan_guoyu import taiwan_guoyu_reading
     import discord
 
     ZoneInfo('Asia/Taipei')
     for name in set(MUSIC_MANAGEMENT_COGS + VOICE_SERVICE_COGS + ('bot.cogs.gemini_chat',)):
         importlib.import_module(name)
+    if taiwan_guoyu_reading('\u6e2c\u8a66') != '\u81ed\u7d20':
+        print('Taiwan Guoyu runtime check failed.', file=sys.stderr)
+        return 1
     assets = all((STATIC/file).is_file() for file in ('desktop.html', 'desktop.js', 'desktop.css', 'index.html'))
     if not discord.opus.is_loaded():
         discord.opus.Encoder()

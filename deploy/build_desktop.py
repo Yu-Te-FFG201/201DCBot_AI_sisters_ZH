@@ -15,6 +15,7 @@ def main():
         '--paths', str(root), '--add-data', f'{root / "bot" / "web"}:bot/web',
         '--collect-submodules', 'bot.cogs', '--collect-data', 'discord',
         '--collect-data', 'yt_dlp_ejs', '--hidden-import', 'tzdata',
+        '--collect-data', 'opencc', '--collect-data', 'pypinyin',
         *(['--exclude-module', 'mutagen'] if args.public else []),
         '--specpath', str(root/'build'/'desktop'), '--workpath', str(root/'build'/'desktop'),
         '--distpath', str(root/'dist'/'desktop'), str(root/'deploy'/'desktop_entry.py'),
