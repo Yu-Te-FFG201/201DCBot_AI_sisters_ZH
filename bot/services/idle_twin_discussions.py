@@ -5,6 +5,7 @@ from time import time
 import discord
 from bot.services.chat_config import VOICE_WATCH_REQUEST,VOICE_WATCH_LIMIT,VOICE_WATCH_COOLDOWN
 from bot.services.source_visibility import can_use_sources
+from bot.services.chat_silence import responses_allowed, silence_token, send_chat_response
 
 class IdleTwinDiscussions:
     def __init__(self, consultations):
@@ -42,9 +43,15 @@ class IdleTwinDiscussions:
         controller=self.consultations;peer=controller.peer(chat)
         member=next((m for m in channel.members if not m.bot),None)
         if member is None or peer is None:return '姊妹尚未就緒，未發起對談。'
+        response_tokens={owner.identity.key:silence_token(owner,channel.guild.id,channel.id)
+                         for owner in (chat,peer)}
+        def responses_valid():
+            return all(responses_allowed(owner,channel.guild.id,channel.id,response_tokens[owner.identity.key])
+                       for owner in (chat,peer))
+        if not responses_valid():return '頻道正在暫停回應。'
         topic=json.dumps(key)
         def permitted():
-            if not valid():return False
+            if not responses_valid() or not valid():return False
             controller.active.discard(channel.id)
             try:
                 if not controller.permitted(chat,member,channel):return False
@@ -95,7 +102,18 @@ class IdleTwinDiscussions:
                     guild=owner.bot.get_guild(channel.guild.id);destination=guild.get_channel_or_thread(channel.id)
                     human=guild.get_member(member.id);client=getattr(guild,'voice_client',None)
                     view=owner.speech_view(human) if human and client and client.channel.id==channel.id else None
-                    await destination.send(text,allowed_mentions=discord.AllowedMentions.none(),view=view,silent=True)
+                    source_id=next((ident for ident in key if type(ident) is int and ident>0),None)
+                    feedback={'topic_key':list(key),'turn':index+1,'already_said':spoken}
+                    if not permitted():status='interrupted';break
+                    post=await send_chat_response(owner,destination.send,text,channel=destination,
+                        source_message_id=source_id,trigger_kind='idle_twin',context_snapshot=feedback,
+                        allowed_mentions=discord.AllowedMentions.none(),view=view,silent=True)
+                    if not permitted():
+                        try:await post.delete()
+                        except discord.HTTPException:
+                            import logging
+                            logging.getLogger(__name__).warning('Unable to remove late idle reply in %s',channel.id)
+                        status='interrupted';break
                     spoken.append(dict(speaker=owner.identity.name,text=text))
                     status='answered' if index else 'opened'
                     if index==0:
@@ -105,7 +123,7 @@ class IdleTwinDiscussions:
                                 'ON CONFLICT(guild_id,channel_id) DO UPDATE SET '
                                 'starter=excluded.starter,opened_at=excluded.opened_at',
                                 (channel.guild.id,channel.id,owner.identity.key,time()))
-                    if view is not None:owner.start_speech(view,destination,text)
+                    if view is not None and permitted():owner.start_speech(view,destination,text)
         except Exception as exc:
             import logging
             logging.getLogger(__name__).warning('Idle twin discussion ended: %s',type(exc).__name__)

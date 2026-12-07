@@ -31,6 +31,7 @@ from bot.services.chat_config import (
 )
 from bot.services.chat_text import chat_bubbles, voice_watch_occupied
 from bot.services.chat_types import IdleVoiceWatch, VoiceInvite
+from bot.services.chat_silence import responses_allowed, silence_token, send_chat_response
 from bot.services.delivered_history import delivered_history
 from bot.services.event_memory import EventChange
 from bot.services.food_image_discussions import FoodImageDiscussions
@@ -39,7 +40,7 @@ from bot.services.gemini_output import GeminiEmptyResponse
 from bot.services.idle_twin_discussions import IdleTwinDiscussions
 from bot.services.local_reply_judge import is_classifier_instruction, is_other_person_call
 from bot.services.reply_reference import referenced_turn
-from bot.services.round_runtime import round_work, timed_send
+from bot.services.round_runtime import round_work
 from bot.services.sticker_catalog import asset_refs
 
 LOGGER = logging.getLogger(__name__)
@@ -63,6 +64,9 @@ class ChatProactive:
             guild_id = message.guild.id
             channel_id = message.channel.id
             source_id = message.id
+            response_token = silence_token(self.chat, guild_id, channel_id)
+            if invite is None and not responses_allowed(self.chat, guild_id, channel_id, response_token):
+                return
             if invite is None and channel_id not in self.chat.proactive_channels:
                 return
             if source_id in self.chat.proactive_sources or source_id in self.chat.local_gate_sources:
@@ -70,7 +74,7 @@ class ChatProactive:
             voice_watch = invite is None and isinstance(message.channel, discord.VoiceChannel)
             if channel_id not in PROACTIVE_IMAGE_CHANNELS:
                 image_attachment = None
-            if (image_attachment is not None and channel_id in PROACTIVE_IMAGE_CHANNELS
+            if (invite is None and image_attachment is not None and channel_id in PROACTIVE_IMAGE_CHANNELS
                     and getattr(self.chat.bot,'twin_consultations',None) is not None):
                 await FoodImageDiscussions().run(self.chat,message,prompt,image_attachment,before=before)
                 return
@@ -139,11 +143,11 @@ class ChatProactive:
                 )
 
             def active_valid():
-                return active_epoch is None or (
+                return (invite is not None or responses_allowed(self.chat, guild_id, channel_id, response_token)) and (active_epoch is None or (
                     self.chat.watch.judge_mode(channel_id) == 'active'
                     and self.chat.watch.judge_epochs.get(channel_id, 0) == active_epoch
                     and self.chat.local_watch_permitted(message) and not active_stale()
-                )
+                ))
 
             if active:
                 active_epoch = self.chat.watch.judge_epochs.get(channel_id, 0)
@@ -345,9 +349,23 @@ class ChatProactive:
                     control('inactive')
                     return
                 outcome = 'send_failed'
-                reply = await timed_send(message.reply,first, allowed_mentions=discord.AllowedMentions.none(), view=view)
+                feedback = {'prompt': prompt[:1000], 'source_author_id': message.author.id,
+                            'first_source_id': before.id,
+                            'legacy_outcome': legacy_outcome, 'request_mode': mode,
+                            'profile': self.chat.watch_profile(channel_id)}
+                reply = await send_chat_response(self.chat, message.reply, first, channel=message.channel,
+                    source_message_id=source_id, trigger_kind='proactive', context_snapshot=feedback,
+                    allowed_mentions=discord.AllowedMentions.none(), view=view)
                 outcome = "replied"
                 reply_id = reply.id
+                if not active_valid():
+                    try:
+                        await reply.delete()
+                    except discord.HTTPException:
+                        self.logger.warning('Unable to remove a late proactive response in %s', channel_id)
+                    outcome = 'skipped'
+                    reply_id = None
+                    return
                 self.chat.remember_reply(reply.id, *session, delivered_history(history,first), guild_id=guild_id)
 
                 def can_send_tail() -> bool:
@@ -362,6 +380,12 @@ class ChatProactive:
                     return claimed is None or self.chat.events.episode_is_current(guild_id, channel_id, claimed.event_id, source_id)
 
                 second = await self.chat.send_chat_tail(reply, tail, can_send=can_send_tail)
+                if second and not can_send_tail():
+                    try:
+                        await second.delete()
+                    except discord.HTTPException:
+                        self.logger.warning('Unable to remove a late proactive tail in %s', channel_id)
+                    second = None
                 if second:
                     self.chat.amend_delivered_history(reply.id,*session,history,guild_id=guild_id)
                     self.chat.remember_reply(second.id, *session, history, guild_id=guild_id, make_current=False)
@@ -369,7 +393,8 @@ class ChatProactive:
                     if self.chat.voice_invites.get(guild_id) is not invite:
                         return
                     invite.has_replied = True
-                self.chat.start_speech(view, message.channel, full_answer if second else first)
+                if active_valid():
+                    self.chat.start_speech(view, message.channel, full_answer if second else first)
             finally:
                 self.chat.pending.discard(session)
                 self.chat.server_pending.discard(server_session)
@@ -384,6 +409,9 @@ class ChatProactive:
                 self.chat.episode_progress(guild_id, channel_id, source_id, finish="same_batch" if reply_id and claimed else outcome)
 
     async def inspect_idle_voice_topics(self, channel: discord.VoiceChannel, room: IdleVoiceWatch) -> str:
+        response_token = silence_token(self.chat, channel.guild.id, channel.id)
+        if not responses_allowed(self.chat, channel.guild.id, channel.id, response_token):
+            return '頻道正在暫停回應。'
         member = channel.guild.me
         if member is None:
             return "暫時無法確認 I-401 在此頻道的權限。"
@@ -461,7 +489,8 @@ class ChatProactive:
         if consultations is None:
             return '姊妹對談控制器尚未就緒，未呼叫API。'
         def still_valid():
-            return self.chat.idle_voice_watch_active(channel,room) and all(
+            return (responses_allowed(self.chat, channel.guild.id, channel.id, response_token)
+                    and self.chat.idle_voice_watch_active(channel,room)) and all(
                 (latest:=self.chat.events.get(channel.guild.id,channel.id,event.id)) is not None
                 and latest.source_message_id==event.source_message_id
                 and self.chat.shared_event_visible(latest,channel.guild,destination=channel)

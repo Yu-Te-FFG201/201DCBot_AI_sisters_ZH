@@ -27,6 +27,7 @@ class ChatSpeechButton(
             emoji="🔇" if muting else "🔊",
             style=discord.ButtonStyle.secondary if muting else discord.ButtonStyle.primary,
             custom_id=f"{identity_key}:speech:{channel_id}:{action}",
+            row=0,
         ))
 
     @classmethod
@@ -119,6 +120,8 @@ class ChatSpeech:
             view.requester.guild, {channel.id}, destination=view.voice_channel, member=view.requester,
         ):
             LOGGER.info("Skipped chat TTS because source visibility differs from voice channel")
+            return
+        if view.cancelled.is_set() or self.muted(view.voice_channel.id):
             return
         tts = self.chat.bot.get_cog("TextToSpeech")
         if tts is None:

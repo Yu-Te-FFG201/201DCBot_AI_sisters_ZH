@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import sqlite3
 import sys
 from collections.abc import Sequence
 from contextlib import AsyncExitStack
@@ -22,6 +23,7 @@ from bot.services.provider_routing import default_chat_provider
 from bot.services.chat_identity import I401, U2501, with_persona
 from bot.services.twin_routing import TwinRouter
 from bot.services.twin_consultation import TwinConsultations
+from bot.services.channel_silence import ChannelSilence
 from bot.services.shared_stickers import SharedStickerStore, SHARED_STICKER_FILE
 from bot.services.shared_people import SharedPersonStore, SHARED_PERSON_FILE
 from bot.runtime.lifecycle import run_services
@@ -175,6 +177,12 @@ async def main() -> None:
         intents=build_intents(message_content=True),
     )
     async with AsyncExitStack() as resources:
+        feedback_file = PROJECT_ROOT / 'data' / 'chat_feedback.sqlite3'
+        feedback_file.parent.mkdir(parents=True, exist_ok=True)
+        feedback_connection = sqlite3.connect(feedback_file)
+        resources.callback(feedback_connection.close)
+        silence = ChannelSilence(feedback_connection)
+        music_bot.channel_silence = voice_bot.channel_silence = silence
         shared_stickers = SharedStickerStore(SHARED_STICKER_FILE, legacy_sources={
             'i401': I401.state_file, 'u2501': U2501.state_file,
         })

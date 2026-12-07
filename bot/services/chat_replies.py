@@ -23,6 +23,8 @@ from bot.services.person_identity import introduced_name
 from bot.services.reply_reference import referenced_turn
 from bot.services.round_runtime import round_work, timed_call, timed_send
 from bot.services.sticker_catalog import asset_refs
+from bot.services.chat_silence import responses_allowed, send_chat_response, silence_token
+
 
 LOGGER = logging.getLogger(__name__)
 
@@ -116,6 +118,7 @@ class ChatReplies:
             # turns addressed to the sister or another person. This is delivery
             # bookkeeping, not permission to learn from another recipient's turn.
             channel_id = message.channel.id
+            pause_version = silence_token(self.chat, message.guild.id, channel_id)
             self.chat.latest_human_by_channel[channel_id] = max(message.id,self.chat.latest_human_by_channel.get(channel_id,0))
             router = getattr(self.chat.bot, 'twin_router', None)
             route = await timed_call('recipient',router.route,message) if router is not None else None
@@ -159,6 +162,15 @@ class ChatReplies:
                 return
             invite = self.chat.voice_invites.get(message.guild.id)
             invited_owner = bool(invite and invite.ready and invite.channel_id == channel_id and invite.owner_id == message.author.id)
+            inferred = (addressed and route is not None and route.source in {'local', 'mention+local'}
+                        and not (mentioned or alias or replied_401 or previous is not None or invited_owner))
+
+            def can_reply():
+                return not inferred or responses_allowed(self.chat, message.guild.id, channel_id, pause_version)
+
+            if not can_reply():
+                self.chat.cancel_watch_batch((channel_id, message.author.id))
+                return
             if prompt.startswith(("記住：", "記住:")) and (addressed or previous is not None or invited_owner):
                 result = self.chat.remember(message.guild.id, message.author.id, prompt[3:])
                 await timed_send(message.reply,result, allowed_mentions=discord.AllowedMentions.none())
@@ -186,7 +198,7 @@ class ChatReplies:
                 if addressed:
                     music_result = await self.chat.music_requests.execute(message.author, message.channel, message.id, prompt)
                     if music_result is not None:
-                        await timed_send(message.reply,music_result, allowed_mentions=no_mentions,
+                        await timed_send(message.reply, music_result, allowed_mentions=no_mentions,
                                             view=self.chat.speech_view(message.author))
                         return
                 image = None
@@ -205,7 +217,9 @@ class ChatReplies:
                     if image is None:
                         greeting = "我在。你想聊什麼？"
                         view = self.chat.speech_view(message.author)
-                        reply = await timed_send(message.reply,greeting, allowed_mentions=no_mentions, view=view)
+                        reply = await send_chat_response(self.chat, message.reply,greeting,
+                            channel=message.channel, source_message_id=message.id,
+                            trigger_kind='direct_greeting', allowed_mentions=no_mentions, view=view)
                         self.chat.remember_reply(reply.id, channel_id, message.author.id, previous or [], guild_id=message.guild.id, make_current=False)
                         self.chat.start_speech(view, message.channel, greeting)
                         return
@@ -249,23 +263,46 @@ class ChatReplies:
                     )
                     input_history = previous if previous is not None else self.chat.current_chat_history(message.author, message.channel)
                     turn = self.chat.assets.stamp(await referenced_turn(message, prompt),message)
+                    if not can_reply():
+                        return
                     answer, history = await self.chat.answer(
                         turn, input_history, context, event_request,
                         image=image, high_resolution=bool(CHAT_IMAGE_HIGH.search(prompt)),
                     )
+                if not can_reply():
+                    return
                 if event_request.requested_profile is not None:
                     await self.chat.apply_watch_profile(message, event_request.requested_profile)
                     return
                 view = self.chat.speech_view(message.author) if history is not None else None
                 first, tail = chat_bubbles(answer)
-                reply = await timed_send(message.reply,first, allowed_mentions=no_mentions, view=view)
+                reply = await send_chat_response(self.chat, message.reply,first,
+                    channel=message.channel, source_message_id=message.id, trigger_kind='chat_reply',
+                    context_snapshot={'prompt':prompt[:1000], 'source_author_id':message.author.id,
+                        'recipient_target':getattr(route,'target',None),
+                        'recipient_source':getattr(route,'source',None)},
+                    allowed_mentions=no_mentions, view=view)
+                if not can_reply():
+                    try:
+                        await reply.delete()
+                    except discord.HTTPException:
+                        self.logger.warning('Unable to remove late inferred reply in %s', channel_id)
+                    return
                 if history is None:
                     self.chat.status_replies.record(reply.id,message.guild.id,channel_id,message.author.id,message.id,answer,
                                                [*input_history,turn])
                 if history is not None:
                     self.chat.local_judge.record_control(message.guild.id,channel_id,message.id,'sent')
                     self.chat.remember_reply(reply.id, channel_id, message.author.id, delivered_history(history,first), guild_id=message.guild.id)
-                    second = await self.chat.send_chat_tail(reply, tail)
+                    tail_guard = {'can_send': can_reply} if inferred else {}
+                    second = await self.chat.send_chat_tail(reply, tail, **tail_guard)
+                    if not can_reply():
+                        if second is not None:
+                            try:
+                                await second.delete()
+                            except discord.HTTPException:
+                                self.logger.warning('Unable to remove late inferred reply tail in %s', channel_id)
+                        return
                     if second:
                         self.chat.amend_delivered_history(reply.id,channel_id,message.author.id,history,guild_id=message.guild.id)
                         self.chat.remember_reply(second.id, channel_id, message.author.id, history, guild_id=message.guild.id, make_current=False)
@@ -311,7 +348,7 @@ class ChatReplies:
                 await interaction.response.defer(thinking=True)
                 music_result = await self.chat.music_requests.execute(interaction.user, interaction.channel, interaction.id, message)
                 if music_result is not None:
-                    await timed_send(interaction.followup.send,music_result, allowed_mentions=discord.AllowedMentions.none(),
+                    await timed_send(interaction.followup.send, music_result, allowed_mentions=discord.AllowedMentions.none(),
                                                     view=self.chat.speech_view(interaction.user))
                     return
                 if fresh:
@@ -347,7 +384,9 @@ class ChatReplies:
                 first, tail = chat_bubbles(answer)
                 embed = discord.Embed(description=f"**{author} 問**\n{question}\n\n**{self.chat.identity.name}**\n{first}")
                 view = self.chat.speech_view(interaction.user) if history is not None else None
-                reply = await timed_send(interaction.followup.send,
+                reply = await send_chat_response(self.chat, interaction.followup.send,
+                    channel=interaction.channel, source_message_id=interaction.id, trigger_kind='command',
+                    context_snapshot={'prompt':message[:1000], 'source_author_id':interaction.user.id, 'reply_text':first},
                     embed=embed, wait=True, allowed_mentions=discord.AllowedMentions.none(), view=view,
                 )
                 self.chat.participation.observe(reply)

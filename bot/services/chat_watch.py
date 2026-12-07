@@ -16,6 +16,7 @@ import httpx
 from bot.services.chat_types import ChatWatchBatch, IdleVoiceWatch, VoiceInvite
 from bot.services.conversation_store import ConversationStore
 from bot.services.chat_text import voice_watch_occupied
+from bot.services.chat_silence import responses_allowed, silence_token
 from bot.services.chat_config import (
     IMAGE_WATCH_COOLDOWN,
     IMAGE_WATCH_LIMIT,
@@ -314,7 +315,9 @@ class ChatWatchScheduler:
         return '\n'.join(lines)
 
     def idle_voice_watch_active(self, channel: discord.VoiceChannel, room: IdleVoiceWatch) -> bool:
-        return channel.id in self.proactive_channels and self.idle_voice_rooms.get(channel.id) is room and voice_watch_occupied(channel)
+        return (responses_allowed(self.chat, channel.guild.id, channel.id)
+                and channel.id in self.proactive_channels and self.idle_voice_rooms.get(channel.id) is room
+                and voice_watch_occupied(channel))
 
     async def watch_idle_voice_rooms(self) -> None:
         await self.bot.wait_until_ready()
@@ -330,6 +333,8 @@ class ChatWatchScheduler:
             channel = self.bot.get_channel(channel_id)
             if not isinstance(channel, discord.VoiceChannel) or not voice_watch_occupied(channel):
                 self.idle_voice_rooms.pop(channel_id, None)
+                continue
+            if not responses_allowed(self.chat, channel.guild.id, channel.id):
                 continue
             room = self.idle_voice_rooms.get(channel_id)
             if room is None:
@@ -363,6 +368,9 @@ class ChatWatchScheduler:
             batch.task.cancel()
 
     def queue_watch_message(self, message: discord.Message) -> None:
+        guild_id = getattr(getattr(message, 'guild', None), 'id', None)
+        if not responses_allowed(self.chat, guild_id, message.channel.id):
+            return
         session = (message.channel.id, message.author.id)
         now = self.monotonic()
         batch = self.watch_batches.get(session)
@@ -373,6 +381,7 @@ class ChatWatchScheduler:
             batch.updated = now
             return
         batch = ChatWatchBatch(message, [message], now + WATCH_BATCH_MAX_WAIT, now)
+        batch.silence_token = silence_token(self.chat, guild_id, message.channel.id)
         self.watch_batches[session] = batch
         task = asyncio.create_task(self.flush_watch_batch(session, batch))
         batch.task = task
@@ -380,14 +389,19 @@ class ChatWatchScheduler:
         task.add_done_callback(self.watch_tasks.discard)
 
     async def flush_watch_batch(self, session: tuple[int, int], batch: ChatWatchBatch) -> None:
+        guild_id = getattr(getattr(batch.first, 'guild', None), 'id', None)
+        response_token = getattr(batch, 'silence_token', silence_token(self.chat, guild_id, session[0]))
         try:
+            if not responses_allowed(self.chat, guild_id, session[0], response_token):
+                return
             while True:
                 delay = min(batch.updated + WATCH_BATCH_QUIET, batch.deadline) - self.monotonic()
                 if delay <= 0:
                     break
                 await asyncio.sleep(delay)
             self.watch_batches.pop(session, None)
-            if session[0] not in self.proactive_channels:
+            if (session[0] not in self.proactive_channels
+                    or not responses_allowed(self.chat, guild_id, session[0], response_token)):
                 return
             message = batch.messages[-1]
             prompt = '\n'.join((entry.content.strip() for entry in batch.messages)).strip()[-1000:]
@@ -410,6 +424,8 @@ class ChatWatchScheduler:
         invite = self.chat.voice_invites.get(message.guild.id)
         if invite and (not invite.ready or invite.channel_id != channel_id or invite.owner_id != message.author.id):
             invite = None
+        if invite is None and not responses_allowed(self.chat, message.guild.id, channel_id):
+            return
         if invite is None and channel_id not in self.proactive_channels:
             return
         prompt = message.content.strip()

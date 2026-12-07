@@ -10,6 +10,7 @@ import discord
 from bot.services.bot_contacts import BOT_CONTACT_COOLDOWN, BOT_CONTACT_LIMIT, BOT_CONTACT_WINDOW
 from bot.services.chat_text import user_turn
 from bot.services.source_visibility import can_use_sources
+from bot.services.chat_silence import send_chat_response
 
 LOGGER = logging.getLogger(__name__)
 CONSULTATION_REQUEST = 6
@@ -114,7 +115,10 @@ class TwinConsultations:
             async with asyncio.timeout(90):
                 if not self.permitted_during(chat, member, channel, request):
                     return
-                invitation = await channel.send(question, allowed_mentions=discord.AllowedMentions.none())
+                invitation = await send_chat_response(chat, channel.send, question, channel=channel,
+                    source_message_id=request.source_id, trigger_kind='consultation',
+                    context_snapshot={'prompt': topic, 'source_author_id': member.id, 'stage': 'invitation'},
+                    allowed_mentions=discord.AllowedMentions.none())
                 other_guild = peer.bot.get_guild(request.guild_id)
                 other_channel = other_guild.get_channel_or_thread(channel.id)
                 context = (f'這是{chat.identity.name}在同一頻道公開提出的單次姊妹諮詢。'
@@ -134,7 +138,11 @@ class TwinConsultations:
                 # Send through the actual sister client, in the same channel.
                 other_member = other_guild.get_member(member.id)
                 view = peer.speech_view(other_member) if other_member is not None else None
-                reply = await other_channel.send(answer.replace('[[下一則]]', '\n')[:1900],
+                reply = await send_chat_response(peer, other_channel.send,
+                    answer.replace('[[下一則]]', '\n')[:1900], channel=other_channel,
+                    source_message_id=request.source_id, trigger_kind='consultation',
+                    context_snapshot={'prompt': topic, 'source_author_id': member.id,
+                                      'invitation_message_id': invitation.id, 'stage': 'answer'},
                     reference=discord.MessageReference(message_id=invitation.id, channel_id=channel.id,
                                                        guild_id=request.guild_id, fail_if_not_exists=False),
                     allowed_mentions=discord.AllowedMentions.none(), view=view)

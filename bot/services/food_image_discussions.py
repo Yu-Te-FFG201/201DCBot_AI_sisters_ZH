@@ -10,6 +10,7 @@ from bot.services.chat_types import EventRequest
 from bot.services.chat_text import user_turn
 from bot.services.idle_twin_discussions import IdleTwinDiscussions
 from bot.services.source_visibility import can_use_sources
+from bot.services.chat_silence import responses_allowed, silence_token, send_chat_response
 from bot.services.round_runtime import round_history, round_work
 
 FOOD_CHANNEL_ID = 0
@@ -33,7 +34,10 @@ class FoodImageDiscussions:
         if type(asset_id) is not int or asset_id<=0:return 'invalid_attachment'
         session=(channel.id,member.id);server_session=(message.guild.id,member.id)
         owners=(chat,peer)
+        response_tokens={owner.identity.key:silence_token(owner,message.guild.id,channel.id) for owner in owners}
         def permitted():
+            if not all(responses_allowed(owner,message.guild.id,channel.id,response_tokens[owner.identity.key])
+                       for owner in owners):return False
             controller.active.discard(channel.id)
             try:
                 if not controller.permitted(chat,member,channel):return False
@@ -106,9 +110,19 @@ class FoodImageDiscussions:
                                 if not isinstance(observation,str) or not observation.strip():status='invalid_observation';break
                             text=answer.replace('[[下一則]]','\n')[:1800]
                             guild=owner.bot.get_guild(message.guild.id);target=guild.get_channel_or_thread(channel.id)
-                            post=await target.send(text,allowed_mentions=discord.AllowedMentions.none(),silent=True,
+                            feedback={'prompt':prompt[:1000],'source_author_id':member.id,
+                                      'attachment_id':asset_id,'turn':index+1,
+                                      'already_said':spoken}
+                            if not permitted():status='interrupted';break
+                            post=await send_chat_response(owner,target.send,text,channel=target,
+                                source_message_id=source_id,trigger_kind='food_image',context_snapshot=feedback,
+                                allowed_mentions=discord.AllowedMentions.none(),silent=True,
                                 reference=discord.MessageReference(message_id=source_id if not index else last_post_id,
                                     channel_id=channel.id,guild_id=message.guild.id,fail_if_not_exists=False))
+                            if not permitted():
+                                try:await post.delete()
+                                except discord.HTTPException:LOGGER.warning('Unable to remove late image discussion reply in %s',channel.id)
+                                status='interrupted';break
                             last_post_id=post.id
                             spoken.append(dict(speaker=owner.identity.name,text=text.removesuffix('(鯨魚入替中)').rstrip()))
                             if not index:

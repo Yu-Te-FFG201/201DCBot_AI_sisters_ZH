@@ -45,6 +45,7 @@ from bot.services.gemini_keys import KeyPoolUnavailable, KeySpec, load_key_specs
 from bot.services.chat_watch import ChatWatchScheduler
 from bot.services.local_reply_judge import LocalReplyJudge, is_other_person_call, is_classifier_instruction
 from bot.services.chat_speech import ChatSpeech, ChatSpeechButton, ChatSpeechView
+from bot.services.chat_silence import RejectConversationButton
 from bot.services.chat_context import ChatContext
 from bot.services.chat_learning import ChatLearning
 from bot.services.chat_generation import ChatGeneration
@@ -282,7 +283,7 @@ class GeminiChat(commands.Cog):
         return self.watch.idle_voice_task
 
     async def cog_load(self) -> None:
-        self.bot.add_dynamic_items(ChatSpeechButton)
+        self.bot.add_dynamic_items(ChatSpeechButton, RejectConversationButton)
         self.purge_chat_history()
         self.history_cleanup = asyncio.create_task(self.cleanup_chat_history())
         if SEMANTIC_MODEL_DIR.is_dir():
@@ -298,7 +299,7 @@ class GeminiChat(commands.Cog):
         self.sticker_background.start()
 
     async def cog_unload(self) -> None:
-        self.bot.remove_dynamic_items(ChatSpeechButton)
+        self.bot.remove_dynamic_items(ChatSpeechButton, RejectConversationButton)
         if self.history_cleanup:
             self.history_cleanup.cancel()
             await asyncio.gather(self.history_cleanup, return_exceptions=True)
