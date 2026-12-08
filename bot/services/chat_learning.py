@@ -12,6 +12,7 @@ from bot.services.chat_types import EventRequest
 from bot.services.event_cues import extract_event_cues
 from bot.services.event_memory import Event as ChatEvent, EventChange, rank_events
 from bot.services.memory_attribution import validate_candidate
+from bot.services.person_alias_request import ALIAS_REQUIRES_MESSAGE, parse_alias_request
 from bot.services.round_runtime import stage
 from bot.services.source_visibility import can_use_sources
 
@@ -363,6 +364,8 @@ class ChatLearning:
         return [entry.fact for entry in self.chat.visible_personal_entries(guild_id,user_id)]
 
     def remember(self, guild_id: int, user_id: int, fact: str) -> str:
+        if parse_alias_request('記住：' + fact) is not None:
+            return ALIAS_REQUIRES_MESSAGE
         fact = " ".join(fact.split())
         if not 1 <= len(fact) <= MEMORY_LENGTH:
             return f"每條記憶請輸入 1 至 {MEMORY_LENGTH} 個字。"

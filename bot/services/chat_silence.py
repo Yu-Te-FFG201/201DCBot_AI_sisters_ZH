@@ -142,7 +142,16 @@ async def reject_conversation(interaction, identity_key, channel_id):
     LOGGER.info('chat_rejection %s', json.dumps({'guild_id': guild.id, 'channel_id': channel_id,
         'user_id': member.id, 'reply_message_id': message.id, 'interaction_id': interaction.id},
         separators=(',', ':')))
-    await interaction.response.send_message(text, allowed_mentions=discord.AllowedMentions.none())
+    try:
+        await interaction.response.send_message(text, allowed_mentions=discord.AllowedMentions.none())
+    finally:
+        try:
+            await message.delete()
+        except discord.NotFound:
+            pass
+        except discord.HTTPException as exc:
+            LOGGER.warning('Unable to delete rejected reply %s in channel %s: HTTP %s',
+                           message.id, channel_id, exc.status)
 
 
 class RejectConversationButton(discord.ui.DynamicItem[discord.ui.Button],

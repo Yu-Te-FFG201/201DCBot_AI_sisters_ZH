@@ -8,6 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.services.ambiguous_target import has_ambiguous_personal_insult
 from bot.services.bot_contacts import automated_recipients
 from bot.services.chat_identity import discord_address
 from bot.services.chat_config import CHAT_BUBBLE_SEPARATOR, CHAT_IMAGE_HIGH
@@ -19,7 +20,9 @@ from bot.services.chat_text import (
     voice_watch_occupied,
 )
 from bot.services.delivered_history import delivered_history
+from bot.services.person_alias_request import ALIAS_REQUIRES_MESSAGE, parse_alias_request, resolve_alias_target
 from bot.services.person_identity import introduced_name
+from bot.services.quote_lookup import resolve_quote_lookup
 from bot.services.reply_reference import referenced_turn
 from bot.services.round_runtime import round_work, timed_call, timed_send
 from bot.services.sticker_catalog import asset_refs
@@ -33,6 +36,23 @@ class ChatReplies:
     def __init__(self, chat, *, logger=LOGGER):
         self.chat = chat
         self.logger = logger
+
+    async def remember_person_alias(self, message, claim) -> str:
+        target = await resolve_alias_target(message, claim)
+        if target is None:
+            return '這次沒有儲存稱呼。請用 @ 標註要綁定的 Discord 成員，或直接回覆對方的原訊息。'
+        status = self.chat.identities.remember_alias(
+            message, alias=claim.alias, target_id=target.user_id,
+            target_name=target.label, reference_message_id=target.source_message_id,
+        )
+        if status == 'conflict':
+            return '這個稱呼已有另一個 Discord 帳號的綁定，這次沒有改寫。'
+        if status != 'saved':
+            return '稱呼寫入未確認，請稍後再試。'
+        alias = discord.utils.escape_markdown(claim.alias)
+        name = discord.utils.escape_markdown(target.label)
+        scope = '401／2501 共用這筆稱呼。' if getattr(self.chat, 'shared_people', None) is not None else ''
+        return f'已記住「{alias}」對應 {name}（Discord ID `{target.user_id}`）。{scope}'
 
     async def reply_to_bot(self, message: discord.Message) -> None:
         router = getattr(self.chat.bot, 'twin_router', None)
@@ -48,6 +68,8 @@ class ChatReplies:
         if addressed is None:
             return
         prompt, mentioned = addressed
+        if parse_alias_request(prompt) is not None:
+            return
         if len(prompt) > 1000:
             prompt = prompt[:790] + "\n（中間省略）\n" + prompt[-190:]
         session = (message.channel.id, message.author.id)
@@ -120,13 +142,14 @@ class ChatReplies:
             channel_id = message.channel.id
             pause_version = silence_token(self.chat, message.guild.id, channel_id)
             self.chat.latest_human_by_channel[channel_id] = max(message.id,self.chat.latest_human_by_channel.get(channel_id,0))
+            ambiguous_target = has_ambiguous_personal_insult(message.content)
             router = getattr(self.chat.bot, 'twin_router', None)
             route = await timed_call('recipient',router.route,message) if router is not None else None
             if route is not None and route.addressed and not route.includes(self.chat.identity.key):
                 # A literal introduction replying to a human is passive identity
                 # evidence, even though that reply does not invite us to answer.
                 # Explicit requests to the sister remain fully isolated.
-                if (route.target == 'other' and route.source == 'reference'
+                if (not ambiguous_target and route.target == 'other' and route.source == 'reference'
                         and introduced_name(message.content) is not None):
                     introduction = await referenced_turn(message, message.content)
                     self.chat.identities.observe(message, message.content, introduction)
@@ -147,7 +170,14 @@ class ChatReplies:
             alias = address.opening(prompt) if not mentioned else None
             if alias:
                 prompt = prompt[alias.end():]
-            if reference:
+            alias_prompt = prompt
+            if mentioned and route is not None and route.target == 'both':
+                for peer in getattr(router, 'bots', {}).values():
+                    peer_id = getattr(getattr(peer, 'user', None), 'id', None)
+                    if peer_id != bot_user.id and peer_id in message.raw_mentions:
+                        alias_prompt = alias_prompt.removeprefix(f'<@{peer_id}>').removeprefix(f'<@!{peer_id}>').lstrip()
+            alias_claim = parse_alias_request(alias_prompt)
+            if reference and not ambiguous_target and alias_claim is None:
                 introduction = await referenced_turn(message,prompt)
                 self.chat.identities.observe(message,prompt,introduction)
             replied_401 = await self.chat.replied_401_message(message) if reference else None
@@ -156,6 +186,17 @@ class ChatReplies:
             else:
                 addressed = (mentioned or alias is not None or address.named_in(prompt)
                              or replied_401 is not None)
+            if ambiguous_target:
+                explicit_route = (addressed and route is not None
+                                  and route.source in {'mention', 'vocative', 'fallback'})
+                direct_reply = (reference is not None
+                                and getattr(reference, 'type', discord.MessageReferenceType.default)
+                                == discord.MessageReferenceType.default
+                                and (replied_401 is not None or previous is not None
+                                     or (addressed and getattr(route, 'source', None) == 'reference')))
+                if not (mentioned or alias or explicit_route or direct_reply):
+                    self.chat.cancel_watch_batch((channel_id, message.author.id))
+                    return
             profile = requested_watch_profile(prompt) if mentioned else None
             if profile and isinstance(message.channel, (discord.TextChannel, discord.VoiceChannel)):
                 await self.chat.apply_watch_profile(message, profile)
@@ -171,7 +212,16 @@ class ChatReplies:
             if not can_reply():
                 self.chat.cancel_watch_batch((channel_id, message.author.id))
                 return
-            if prompt.startswith(("記住：", "記住:")) and (addressed or previous is not None or invited_owner):
+            if alias_claim is not None:
+                self.chat.cancel_watch_batch((channel_id, message.author.id))
+                explicit = (mentioned or alias is not None or replied_401 is not None
+                            or (addressed and route is not None and route.source in {'vocative', 'fallback'}))
+                if explicit and not ambiguous_target:
+                    result = await self.remember_person_alias(message, alias_claim)
+                    await timed_send(message.reply, result, allowed_mentions=discord.AllowedMentions.none())
+                return
+            if (not ambiguous_target and prompt.startswith(("記住：", "記住:"))
+                    and (addressed or previous is not None or invited_owner)):
                 result = self.chat.remember(message.guild.id, message.author.id, prompt[3:])
                 await timed_send(message.reply,result, allowed_mentions=discord.AllowedMentions.none())
                 return
@@ -184,23 +234,39 @@ class ChatReplies:
                 return
             no_mentions = discord.AllowedMentions.none()
             if len(prompt) > 1000:
-                await timed_send(message.reply,"每次最多輸入 1000 個字元，縮短一點再送出。", allowed_mentions=no_mentions)
+                if not ambiguous_target:
+                    await timed_send(message.reply,"每次最多輸入 1000 個字元，縮短一點再送出。", allowed_mentions=no_mentions)
                 return
 
             session = (channel_id, message.author.id)
             server_session = (message.guild.id, message.author.id)
             if session in self.chat.pending or server_session in self.chat.server_pending:
-                await timed_send(message.reply,"上一句還在回覆中，稍等一下再接著說。", allowed_mentions=no_mentions)
+                if not ambiguous_target:
+                    await timed_send(message.reply,"上一句還在回覆中，稍等一下再接著說。", allowed_mentions=no_mentions)
                 return
             self.chat.pending.add(session)
             self.chat.server_pending.add(server_session)
             try:
-                if addressed:
+                if addressed and not ambiguous_target:
                     music_result = await self.chat.music_requests.execute(message.author, message.channel, message.id, prompt)
                     if music_result is not None:
                         await timed_send(message.reply, music_result, allowed_mentions=no_mentions,
                                             view=self.chat.speech_view(message.author))
                         return
+                if addressed and (mentioned or alias or replied_401 is not None):
+                    quote = await resolve_quote_lookup(message, prompt, bot_user)
+                    if quote is not None:
+                        if can_reply():
+                            await send_chat_response(
+                                self.chat, message.reply, quote.text,
+                                channel=message.channel, source_message_id=message.id,
+                                trigger_kind='quote_lookup', allowed_mentions=no_mentions,
+                                # Keep links in feedback without retaining quoted history there.
+                                context_snapshot={'quote_source_ids': quote.source_ids, 'reply_text': ''},
+                            )
+                        return
+                if ambiguous_target:
+                    return
                 image = None
                 if mentioned:
                     try:
@@ -330,6 +396,9 @@ class ChatReplies:
             message = message.strip()
             if not message:
                 await interaction.response.send_message("先輸入一句話再送出。", ephemeral=True)
+                return
+            if parse_alias_request(message) is not None:
+                await interaction.response.send_message(ALIAS_REQUIRES_MESSAGE, ephemeral=True)
                 return
             if message.startswith(("記住：", "記住:")):
                 result = self.chat.remember(interaction.guild_id, interaction.user.id, message[3:])

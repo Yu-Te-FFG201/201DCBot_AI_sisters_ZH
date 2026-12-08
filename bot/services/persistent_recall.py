@@ -15,6 +15,15 @@ from bot.runtime.workers import run_blocking, WorkerBusyError
 
 LOGGER = logging.getLogger(__name__)
 BACKFILL_MARKER = 'persistent-recall-current-round-v1'
+OVERFLOW_BACKFILL_MARKER = 'persistent-recall-channel-dependencies-v1'
+
+
+def history_source_channels(history, channel_id):
+    channels = {channel_id}
+    for turn in history:
+        channels.add(turn.get('source_channel_id', channel_id))
+        channels.update(turn.get('source_channel_ids', ()))
+    return channels
 
 
 def round_text(history, *, bot_name='I-401'):
@@ -63,12 +72,9 @@ class PersistentRecall:
             (guild_id,user_id,f'{reply_id}:%')).fetchone()
         if existing:
             observed=existing[0]  # A second bubble or restart cannot refresh retention.
-        channels={channel_id}
-        for turn in history:
-            channels.add(turn.get('source_channel_id',channel_id))
-            channels.update(turn.get('source_channel_ids',[]))
-        if any(type(c) is not int or c<=0 for c in channels) or len(channels)>8:
-            return  # Never drop an access dependency merely to fit the budget.
+        channels = history_source_channels(history, channel_id)
+        if any(type(c) is not int or c <= 0 for c in channels):
+            return
         user_turn=next((turn for turn in reversed(history[:-1]) if turn.get('role')=='user'),None)
         if user_turn is None:
             return
@@ -100,11 +106,6 @@ class PersistentRecall:
             covered={source['channel_id'] for source in sources}
             sources.extend(dict(channel_id=c,message_id=0,evidence='依賴此頻道可見性',role='context')
                            for c in sorted(channels-covered))
-            if len(sources)>8:
-                # The quote is sufficient for human-fact consolidation. Keep
-                # every access dependency rather than dropping a ninth source.
-                sources=[human_source,*[dict(channel_id=c,message_id=0,evidence='依賴此頻道可見性',role='context')
-                                        for c in sorted(channels-{user_channel_id})]]
             document=self.index.upsert(guild_id,user_id,'conversation',key,excerpt,sources=sources,
                                        observed_at=observed,expires_at=observed+CONVERSATION_DAYS*86400)
             if document is not None:
@@ -148,6 +149,7 @@ class PersistentRecall:
             self.sync_experiences(guild,user)
 
     def backfill(self):
+        self.backfill_overflowed_rounds()
         if self.chat.state.execute('SELECT 1 FROM chat_feature_seeds WHERE name=?',(BACKFILL_MARKER,)).fetchone():
             return
         now=self.clock()
@@ -165,6 +167,57 @@ class PersistentRecall:
         self.reconcile()
         with self.chat.state:
             self.chat.state.execute('INSERT OR IGNORE INTO chat_feature_seeds VALUES (?)',(BACKFILL_MARKER,))
+
+    def backfill_overflowed_rounds(self):
+        state = self.chat.state
+        if state.execute('SELECT 1 FROM chat_feature_seeds WHERE name=?',
+                         (OVERFLOW_BACKFILL_MARKER,)).fetchone():
+            return
+        snapshots = state.execute('''
+            SELECT message_id,channel_id,user_id,history,expires_at,guild_id,is_current FROM chat_turns
+            WHERE expires_at>? AND user_id>0 AND guild_id IS NOT NULL
+            ORDER BY message_id
+        ''', (self.clock(),)).fetchall()
+        silence = getattr(self.chat.bot, 'channel_silence', None)
+        identity = get_identity(self.chat.bot).key
+        seen_rounds = set()
+        for reply, channel, user, encoded, expires, guild, current in snapshots:
+            try:
+                history = json.loads(encoded)
+                if (not isinstance(history, list) or not history or history[-1].get('role') != 'model'
+                    or type(history[-1].get('memory_scope_epoch')) is not int):
+                    continue
+                user_turn = next((turn for turn in reversed(history[:-1]) if turn.get('role') == 'user'), {})
+                source = user_turn.get('source_message_id')
+                if type(source) is not int or source <= 0:
+                    continue
+                # The first reply owns the round. Its optional second bubble has the same source.
+                round_key = guild, channel, user, source
+                if round_key in seen_rounds:
+                    continue
+                if not current:
+                    # A greeting or second bubble can retain history after the primary reply has expired.
+                    offer = silence.offered(reply) if silence is not None else None
+                    if (not offer or offer['trigger_kind'] not in {'chat_reply', 'proactive', 'command'}
+                        or (offer['guild_id'], offer['channel_id'], offer['source_message_id'], offer['bot_identity'])
+                        != (guild, channel, source, identity)):
+                        continue
+                seen_rounds.add(round_key)
+                if len(history_source_channels(history, channel)) <= 8:
+                    continue  # Only repair snapshots rejected by the old channel limit.
+            except (AttributeError, TypeError, ValueError):
+                continue
+            if state.execute('''
+                SELECT 1 FROM semantic_memory_documents
+                WHERE guild_id=? AND user_id=? AND kind='conversation' AND source_key LIKE ?
+                LIMIT 1
+            ''', (guild, user, f'{reply}:%')).fetchone():
+                continue
+            self.record_reply(reply, channel, user, history, guild_id=guild,
+                              observed_at=expires-HISTORY_SECONDS)
+        with state:
+            state.execute('INSERT OR IGNORE INTO chat_feature_seeds VALUES (?)',
+                          (OVERFLOW_BACKFILL_MARKER,))
 
     def clear(self,guild_id,user_id,*,conversation_only=False):
         self.index.clear(guild_id,user_id,kinds={'conversation'} if conversation_only else None)
@@ -247,8 +300,7 @@ class PersistentRecall:
         budget=1000
         for document in documents:
             record=document.as_context()
-            record['sources']=[s for s in record['sources'] if s['message_id']>0][:1]
-            record['source_channel_ids']=list(document.source_channel_ids)
+            record['sources'] = [source for source in record['sources'] if source['message_id'] > 0]
             cost=len(json.dumps(record,ensure_ascii=False))+2
             if cost<=budget:
                 shown.append(record);budget-=cost

@@ -212,7 +212,7 @@ class ChatWatchScheduler:
             status += ('\n參與視窗：已開啟，401上次發話後 '+str(window.human_count)+'/8 則真人訊息；Bot通知不占名額。'
                        if window.active else '\n參與視窗：目前未開啟或已超過8則真人訊息。')
         if mode == 'active':
-            status += '\n模型逾時、忙碌或讀前文失敗會回退原規則；冷卻和額度照常。'
+            status += '\n模型未確認可接話、逾時、忙碌或讀前文失敗時保持安靜。'
         status += '\n可用 `/chatwatch action:judge judge_mode:shadow` 或 `judge_mode:off` 回退。'
         if judge.enabled:
             if channel_id in self.observation_notes:

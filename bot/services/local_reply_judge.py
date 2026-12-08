@@ -29,12 +29,12 @@ REASONS = {
     "joke": "玩笑或接梗", "other_person": "在叫其他人", "ack": "單純附和",
     "uncertain": "對象或意圖不明",
     "correction": "更正目前 Bot 的理解",
-    "new_topic": "獨立新話題，沿用原接話規則",
+    "new_topic": "獨立新話題，未確認可接話",
 }
 CONTROL_OUTCOMES = {
     "local_reply": "本機放行", "local_skip": "本機選擇安靜",
     "original_reply": "獨立話題，原規則放行", "original_skip": "獨立話題，原規則略過",
-    "fallback_reply": "故障回退原規則並放行", "fallback_skip": "故障回退原規則並略過",
+    "fallback_reply": "舊規則故障放行", "fallback_skip": "判斷未完成，保持安靜",
     "rate_limited": "冷卻或額度限制", "inactive": "監看已停用", "stale": "訊息已過時",
     "no_audience": "無真人在場", "pending": "對話處理中", "context_error": "前文無法讀取",
     "unsampled": "本機忙碌或取樣間隔中",
@@ -487,7 +487,7 @@ class LocalReplyJudge:
             ).fetchone()
             if last:
                 age = max(0, int(self.clock() - last[0]))
-                decision = {"reply": "建議接話", "skip": "選擇安靜", "error": "判斷失敗", "busy": "忙碌略過", "defer": "沿用原接話規則"}.get(last[1], "無結果")
+                decision = {"reply": "建議接話", "skip": "選擇安靜", "error": "判斷失敗", "busy": "忙碌略過", "defer": "未確認可接話"}.get(last[1], "無結果")
                 reason = REASONS.get(last[2], ERROR_REASONS.get(last[2], "無結果"))
                 legacy = {"passed": "初步放行", "random_skip": "抽選略過", "short_skip": "短句略過",
                           "rate_limited": "冷卻或額度限制", "pending": "對話處理中", "duplicate": "重複訊息",

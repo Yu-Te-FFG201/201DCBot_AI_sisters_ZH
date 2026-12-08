@@ -32,14 +32,7 @@ class MemoryCommands:
         if action in {"list", "save", "clear"}:
             await self.long_term(interaction, action, text)
         elif action == 'people':
-            rows=self.chat.identities.visible(interaction.guild,destination=interaction.channel,member=interaction.user)
-            total=max(1,ceil(len(rows)/8));page=min(page,total)
-            scope='（兩姊妹共用）' if getattr(self.chat,'shared_people',None) is not None else ''
-            lines=[f'人物記憶{scope} · 第 {page}/{total} 頁']
-            for target,name,introducer,channel,source,reference,evidence in rows[(page-1)*8:page*8]:
-                lines.append(f"• {discord.utils.escape_markdown(name)} · Discord ID `{target}` · 介紹者 `{introducer}`\n"
-                             f"[來源](https://discord.com/channels/{interaction.guild_id}/{channel}/{source})")
-            await interaction.response.send_message('\n'.join(lines)[:1900],ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+            await self.people(interaction, page)
         elif action == "recent":
             await self.recent(interaction, page)
         elif action == 'experiences':
@@ -52,6 +45,26 @@ class MemoryCommands:
             await self.persona(interaction, {"persona": "status", "persona_history": "history", "persona_reset": "reset"}[action])
         else:
             await interaction.response.send_message("請從選單選擇記憶操作。", ephemeral=True)
+
+    async def people(self, interaction, page=1):
+        identities = self.chat.identities
+        guild, destination, member = interaction.guild, interaction.channel, interaction.user
+        names = identities.visible(guild, destination=destination, member=member)
+        aliases = identities.visible_aliases(guild, destination=destination, member=member)
+        rows = [(source, target, name, introducer, channel)
+                for target, name, introducer, channel, source, _, _ in names]
+        rows.extend((entry.source_message_id, entry.target_id, f'稱呼「{entry.alias}」→ {entry.target_name}',
+                     entry.introducer_id, entry.channel_id) for entry in aliases)
+        rows.sort(key=lambda row: row[0], reverse=True)
+        total = max(1, ceil(len(rows)/8))
+        page = min(page, total)
+        scope = '（兩姊妹共用）' if getattr(self.chat, 'shared_people', None) is not None else ''
+        lines = [f'人物記憶{scope} · 第 {page}/{total} 頁']
+        for source, target, name, introducer, channel in rows[(page-1)*8:page*8]:
+            lines.append(f'• {discord.utils.escape_markdown(name)} · Discord ID `{target}` · 介紹者 `{introducer}`\n'
+                         f'[來源](https://discord.com/channels/{interaction.guild_id}/{channel}/{source})')
+        await interaction.response.send_message('\n'.join(lines)[:1900], ephemeral=True,
+                                                allowed_mentions=discord.AllowedMentions.none())
 
     async def semantic(self,interaction,page=1):
         docs=self.chat.recall.index.candidates(interaction.guild_id,interaction.user.id,

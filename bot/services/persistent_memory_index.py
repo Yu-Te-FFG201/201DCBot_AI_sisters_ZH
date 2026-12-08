@@ -22,6 +22,7 @@ from bot.services.shared_experiences import _sensitive
 CONVERSATION_DAYS = 7
 MAX_DOCUMENTS_PER_USER = 2000
 MAX_DOCUMENT_CHARS = 2400
+MAX_EVIDENCE_SOURCES = 8
 MAX_RECALL_CHARS = 1200
 MAX_RECALL_RESULTS = 3
 _KINDS = {'conversation', 'experience'}
@@ -110,10 +111,11 @@ class MemoryDocument:
         return self.text
 
     def as_context(self):
+        display_sources = sorted(self.sources, key=lambda source: not source.message_id)
         return dict(memory_document_id=self.id,kind=self.kind,text=self.text[:320],
                     observed_at=self.observed_at,expires_at=self.expires_at,
                     sources=[dict(channel_id=s.channel_id,message_id=s.message_id,
-                                  author_id=s.author_id,role=s.role) for s in self.sources[:4]])
+                                  author_id=s.author_id,role=s.role) for s in display_sources[:4]])
 
 
 def rank_documents(documents, query, *, query_vector=None, model_id=None,
@@ -231,7 +233,7 @@ class PersistentMemoryIndex:
                 or observed_at>now+300 or expires_at<=now or expires_at<=observed_at): return None
         if observed_at <= self.blocked_before(guild_id,user_id,kind):return None
         if kind=='conversation':expires_at=min(expires_at,observed_at+CONVERSATION_DAYS*86400)
-        if not isinstance(sources,(list,tuple)) or not 1<=len(sources)<=8:return None
+        if not isinstance(sources,(list,tuple)) or not sources:return None
         cleaned={}
         for source in sources:
             if isinstance(source,MemorySource):source=source.__dict__
@@ -244,6 +246,9 @@ class PersistentMemoryIndex:
                     or not isinstance(evidence,str) or not 0<len(evidence.strip())<=2400 or _sensitive(evidence)
                     or role not in {'user','model','context'}):return None
             cleaned[(channel_id,message_id)]=MemorySource(channel_id,message_id,evidence.strip(),author_id,role)
+        # Permission-only rows apply even when a document has reached its citation budget.
+        if sum(source.message_id > 0 for source in cleaned.values()) > MAX_EVIDENCE_SOURCES:
+            return None
         text=text.strip();sources=tuple(cleaned[key] for key in sorted(cleaned))
         digest=sha256(json.dumps([self.epoch(guild_id,user_id),text,[s.__dict__ for s in sources]],ensure_ascii=False,sort_keys=True).encode()).hexdigest()
         scope=(guild_id,user_id,kind,source_key)

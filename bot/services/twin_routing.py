@@ -13,7 +13,10 @@ import json
 import re
 from time import monotonic
 
+import discord
 import httpx
+
+from bot.services.ambiguous_target import has_ambiguous_personal_insult
 
 from bot.services.local_reply_judge import MODEL, _local_endpoint
 from bot.services.source_visibility import can_use_sources
@@ -123,6 +126,7 @@ class TwinRouter:
         if addresses is None:
             addresses = self.addresses(getattr(message, 'guild', None))
         text = str(getattr(message, 'content', ''))[:1000]
+        ambiguous_target = has_ambiguous_personal_insult(text)
         ids = self._ids()
         mentions = frozenset(ids[mid] for mid in getattr(message, 'raw_mentions', ()) if mid in ids)
         spans = [(start, end, key) for key, address in addresses.items() for start, end in address.mentions(text)]
@@ -138,6 +142,8 @@ class TwinRouter:
         openings = {key: match.end() for key, address in addresses.items() if (match := address.opening(text))}
         opening = {key for key, end in openings.items() if end == max(openings.values())}
         ref = getattr(message, 'reference', None)
+        if ambiguous_target and getattr(ref, 'type', None) == discord.MessageReferenceType.forward:
+            ref = None
         parent = None
         if (ref is not None and getattr(ref, 'channel_id', message.channel.id) in (None, message.channel.id)):
             for candidate in (getattr(ref, 'resolved', None), getattr(ref, 'cached_message', None)):
@@ -177,6 +183,8 @@ class TwinRouter:
         # The safe fallback recognises only an unambiguous opening vocative,
         # never all names found in the body or relational pronouns.
         fallback = _route(mentions or opening or ({parent_key} if parent_key else set()), 'fallback') if mentions or opening or parent_key else CallRoute('uncertain', True, 'fallback')
+        if ambiguous_target:
+            return fallback
         # An unambiguous opening call is already a recipient decision. Do not
         # spend the single CPU slot classifying it again or let a stale chat
         # context override it. Multiple names/relational calls still need context.

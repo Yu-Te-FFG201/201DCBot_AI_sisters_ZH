@@ -8,6 +8,7 @@ from time import monotonic, time
 import discord
 import httpx
 
+from bot.services.ambiguous_target import has_ambiguous_personal_insult
 from bot.services.chat_config import (
     IMAGE_WATCH_COOLDOWN,
     IMAGE_WATCH_LIMIT,
@@ -39,6 +40,7 @@ from bot.services.gemini_keys import KeyPoolUnavailable
 from bot.services.gemini_output import GeminiEmptyResponse
 from bot.services.idle_twin_discussions import IdleTwinDiscussions
 from bot.services.local_reply_judge import is_classifier_instruction, is_other_person_call
+from bot.services.person_alias_request import parse_alias_request
 from bot.services.reply_reference import referenced_turn
 from bot.services.round_runtime import round_work
 from bot.services.sticker_catalog import asset_refs
@@ -71,6 +73,9 @@ class ChatProactive:
                 return
             if source_id in self.chat.proactive_sources or source_id in self.chat.local_gate_sources:
                 return
+            if (has_ambiguous_personal_insult(prompt) or has_ambiguous_personal_insult(message.content)
+                    or parse_alias_request(message.content) is not None):
+                return
             voice_watch = invite is None and isinstance(message.channel, discord.VoiceChannel)
             if channel_id not in PROACTIVE_IMAGE_CHANNELS:
                 image_attachment = None
@@ -99,8 +104,11 @@ class ChatProactive:
             active_epoch = None
             active = (
                 not progress and image_attachment is None and invite is None
-                and self.chat.local_judge.enabled and self.chat.watch.judge_mode(channel_id) == 'active'
+                and self.chat.watch.judge_mode(channel_id) == 'active'
             )
+            if active and not self.chat.local_judge.enabled:
+                self.chat.watch.observation_notes[channel_id] = '本次未能執行本機判斷，保持安靜。'
+                return
             if not active and legacy_outcome != 'passed':
                 observe(legacy_outcome)
                 return
@@ -162,14 +170,13 @@ class ChatProactive:
                 try:
                     if not claimed_slot and not rule_only:
                         self.chat.watch.observation_skips[channel_id] = self.chat.watch.observation_skips.get(channel_id, 0) + 1
-                        self.chat.watch.observation_notes[channel_id] = '本次本機忙碌或在取樣間隔，沿用原接話規則。'
+                        self.chat.watch.observation_notes[channel_id] = '本次本機忙碌或在取樣間隔，保持安靜。'
                     judgment = await self.chat.evaluate_watch_batch(
                         message, prompt, before=before, legacy_outcome=legacy_outcome,
                         context_only=not claimed_slot,
                     )
                 except Exception as exc:
-                    self.logger.warning('Active local judge failed; using original rules: %s', type(exc).__name__)
-                    self.chat.watch.observation_notes[channel_id] = '本次本機判斷失敗，沿用原接話規則。'
+                    self.logger.warning('Active local judge failed: %s', type(exc).__name__)
                 finally:
                     self.chat.local_gate_sources.discard(source_id)
                     if claimed_slot:
@@ -181,31 +188,26 @@ class ChatProactive:
                 if source_id in self.chat.proactive_sources or session in self.chat.pending or server_session in self.chat.server_pending:
                     control('pending')
                     return
-                if (followup_candidate and judgment is not None and judgment.decision == 'reply'
-                        and judgment.reason in {'followup', 'correction'}
+                if judgment is None:
+                    self.chat.watch.observation_notes[channel_id] = '本次未取得本機判斷，保持安靜。'
+                    control('fallback_skip')
+                    return
+                if judgment.decision != 'reply':
+                    if judgment.decision == 'defer':
+                        self.chat.watch.observation_notes[channel_id] = '本輪尚未判為可接話，保持安靜。'
+                    control('local_skip')
+                    return
+                if (followup_candidate and judgment.reason in {'followup', 'correction'}
                         and self.chat.participation.snapshot(channel_id, source_id).active):
                     cooldown = 0
-                # No cooldown exemption for an unrelated joke/share, a skipped
-                # judgment, or CPU failure/busy fallback. Quotas always apply.
+                # Independent jokes keep the normal cooldown. Quotas always apply.
                 if not self.chat.proactive_budget_available(mode, limit, cooldown):
                     control('rate_limited')
                     return
                 if cooldown == 0 and any(key[0] == channel_id for key in self.chat.pending):
                     control('pending')
                     return
-                if judgment is not None and judgment.decision != 'defer':
-                    control('local_reply' if judgment.decision == 'reply' else 'local_skip')
-                    if judgment.decision != 'reply':
-                        return
-                else:
-                    if judgment is not None:
-                        self.chat.watch.observation_notes[channel_id] = '本機判為獨立新話題，沿用原接話規則及冷卻。'
-                        control('original_reply' if legacy_outcome == 'passed' else 'original_skip')
-                    else:
-                        self.chat.watch.observation_notes[channel_id] = '本次未取得本機判斷，已回退原接話規則。'
-                        control('fallback_reply' if legacy_outcome == 'passed' else 'fallback_skip')
-                    if legacy_outcome != 'passed':
-                        return
+                control('local_reply')
             else:
                 observe('passed')
             prompt = prompt or ("" if asset_refs(message) or asset_refs(before) or batch_asset_refs else "分享了一張圖片。")
@@ -453,7 +455,8 @@ class ChatProactive:
                             room.next_attempt = room.quiet_since + self.jitter(minimum, maximum)
                         return "發現較新的聊天室訊息，重新開始等候。"
                     text = " ".join(entry.clean_content.split())
-                    if entry.id in episode_sources or any(title in text for title in tracked_titles):
+                    if (entry.id in episode_sources or any(title in text for title in tracked_titles)
+                            or has_ambiguous_personal_insult(entry.content)):
                         continue
                     if len(text) >= 5 and not text.startswith(("/", "!", "記住：", "記住:")):
                         topics.append((entry.id, text[:150]))
