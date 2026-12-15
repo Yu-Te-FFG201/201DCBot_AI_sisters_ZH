@@ -24,6 +24,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from bot.desktop_settings import Profile, SettingsError, default_directory, validate
 from bot.desktop_updater import child_env, package_target, prepare_update
 from bot.release_updates import VERSION, check_release
+from bot.services.voice_hub_catalog import parse_hub_catalog
 from bot.runtime.media_tools import find_ffmpeg, load_bundled_opus
 from bot.runtime.process import AlreadyRunning, instance_lock, with_shutdown_signals
 from bot.runtime.startup_errors import MissingMessageContentIntent, worker_startup_error
@@ -265,10 +266,13 @@ class Launcher:
                 self.model_error = True
         self.model_job = asyncio.create_task(download(), name='install-bge')
 
-    async def verify_hub(self):
-        value = self.profile.read()
+    async def verify_hub(self, draft: dict):
+        saved = self.profile.read()
+        value = validate({field: draft[field] for field in ('hub_url', 'hub_key') if field in draft}, saved)
+        if value['hub_url'] != saved['hub_url'] and not draft.get('hub_key'):
+            raise SettingsError('Voice Hub 網址已變更，請重新輸入金鑰再檢查。')
         if not value['hub_url'] or not value['hub_key']:
-            raise SettingsError('請先儲存 Voice Hub 網址及金鑰。')
+            raise SettingsError('請填寫 Voice Hub 網址及金鑰。')
         try:
             async with ClientSession(timeout=ClientTimeout(total=5), trust_env=False) as client:
                 async with client.get(value['hub_url']+'/v1/models', allow_redirects=False,
@@ -278,13 +282,14 @@ class Launcher:
                     if response.status != 200:
                         raise SettingsError('Voice Hub 模型清單無法取得，請檢查網址或服務狀態。')
                     result = await response.json()
-            if not isinstance(result, dict) or not isinstance(result.get('data'), list):
-                raise SettingsError('Voice Hub 模型清單格式不正確。')
-            return len(result['data'])
         except SettingsError:
             raise
         except (OSError, ClientError, TimeoutError, ValueError):
             raise SettingsError('無法完成 Voice Hub 連線檢查。') from None
+        try:
+            return parse_hub_catalog(result)
+        except ValueError:
+            raise SettingsError('Voice Hub 模型清單格式不正確。') from None
 
     async def dynamic_voice_options(self):
         if not self.worker or self.worker.returncode is not None or self.stop_pending:
@@ -364,7 +369,14 @@ def application(launcher: Launcher) -> web.Application:
         elif action == 'install-update':
             await launcher.install_update()
         elif action == 'verify-hub':
-            return web.json_response({'models': await launcher.verify_hub()})
+            try:
+                draft = await request.json()
+            except ValueError:
+                draft = None
+            if not isinstance(draft, dict):
+                raise SettingsError('Voice Hub 設定格式錯誤。')
+            choices = await launcher.verify_hub(draft)
+            return web.json_response({'models': len(choices), 'choices': choices})
         else:
             raise web.HTTPNotFound()
         return web.json_response(await launcher.status())

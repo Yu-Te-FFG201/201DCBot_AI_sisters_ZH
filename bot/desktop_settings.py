@@ -11,8 +11,10 @@ from urllib.parse import urlsplit
 
 from bot.runtime.configuration import http_url
 from bot.services.twin_personas import I401_CORE_PERSONA, U2501_CORE_PERSONA
+from bot.services.voice_hub_catalog import valid_model_id
 
 DEFAULTS = dict(music_token='', voice_token='', tts='edge', hub_url='', hub_key='',
+                hub_voice_model='', hub_music_model='',
                 ai=False, gemini=[], openai_key='', deepseek_key='', panel_port=40201,
                 cookies_file='', dynamic_voice_trigger_channel_id='',
                 dynamic_voice_category_id='', dynamic_voice_name_template="{display_name}'s room",
@@ -90,6 +92,9 @@ def validate(payload: dict, previous: dict) -> dict:
                 or (parsed.scheme != 'https' and not url.startswith('http://127.0.0.1:'))):
             raise SettingsError('Voice Hub 請使用 HTTPS（本機 127.0.0.1 可用 HTTP），網址不能含憑證或查詢參數。')
     value['hub_url'] = url
+    for field in ('hub_voice_model', 'hub_music_model'):
+        if value[field] != '' and not valid_model_id(value[field]):
+            raise SettingsError('Voice Hub 模型 ID 格式錯誤。')
     if type(value['ai']) is not bool or type(value['u2501_ai']) is not bool:
         raise SettingsError('AI 開關格式錯誤。')
     for field in PROMPT_DEFAULTS:
@@ -191,6 +196,8 @@ class Profile:
                    VOICE_BOT_TOKEN=value['voice_token'], TTS_BACKEND='gpt-sovits' if use_hub else 'edge',
                    TTS_GATEWAY_URL=value['hub_url'] if use_hub else '',
                    TTS_GATEWAY_API_KEY=value['hub_key'] if use_hub else '',
+                   TTS_GATEWAY_PRIMARY_MODEL=value['hub_voice_model'] if use_hub else '',
+                   TTS_GATEWAY_SECONDARY_MODEL=value['hub_music_model'] if use_hub else '',
                    GEMINI_API_KEYS=','.join(value['gemini']) if value['ai'] else '',
                    OPENAI_API_KEY=value['openai_key'] if value['ai'] else '',
                    DEEPSEEK_API_KEY=value['deepseek_key'] if value['ai'] else '',

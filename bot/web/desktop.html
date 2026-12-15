@@ -83,7 +83,16 @@
             <label>Voice Hub 網址<input type="url" id="hub_url" placeholder="https://example.com/tts-hub" maxlength="1024"></label>
             <label>Voice Hub 金鑰<input type="password" id="hub_key" autocomplete="new-password" maxlength="1024"></label>
           </div>
-          <div id="hub-actions" class="actions secondary" hidden><button id="verify-hub" type="button">測試 Voice Hub</button></div>
+          <div id="hub-actions" class="secondary" hidden>
+            <div class="actions">
+              <button id="verify-hub" type="button">檢查可用模型</button>
+              <output id="hub-status" role="status"></output>
+            </div>
+            <div class="fields secondary">
+              <label>語音 Bot 預設聲線<select id="hub_voice_model"><option value="">沿用原本聲線</option></select></label>
+              <label>音樂 Bot 預設聲線<select id="hub_music_model"><option value="">沿用原本聲線</option></select></label>
+            </div>
+          </div>
         </section>
         <section aria-labelledby="ai-title">
           <div class="section-title"><h2 id="ai-title">AI 聊天</h2><label class="check"><input type="checkbox" id="ai">啟用 AI 聊天</label></div>

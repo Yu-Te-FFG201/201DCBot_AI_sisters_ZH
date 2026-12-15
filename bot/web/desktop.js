@@ -11,6 +11,8 @@ const form = byId('settings');
 const secretFlags = {music_token: 'music_configured', voice_token: 'voice_configured', hub_key: 'hub_configured',
   openai_key: 'openai_configured', deepseek_key: 'deepseek_configured'};
 const secrets = Object.keys(secretFlags);
+const hubFields = ['hub_voice_model', 'hub_music_model'];
+let hubModels = [];
 const roomFields = ['dynamic_voice_trigger_channel_id', 'dynamic_voice_category_id', 'dynamic_voice_name_template'];
 const promptFields = ['i401_prompt', 'u2501_prompt'];
 let loaded = false;
@@ -52,6 +54,7 @@ function lock() {
 function viewSettings(value) {
   byId('tts').value = value.tts;
   byId('hub_url').value = value.hub_url;
+  renderHubModels(value);
   byId('panel_port').value = value.panel_port;
   byId('cookies_file').value = value.cookies_file;
   byId('cookie-state').textContent = value.cookies_file ? '已指定 Cookie' : '未登入';
@@ -81,6 +84,35 @@ function showFields() {
   byId('ai-fields').hidden = !byId('ai').checked;
 }
 
+function selectedHubModels() {
+  return Object.fromEntries(hubFields.map(id => [id, byId(id).value]));
+}
+
+function renderHubModels(selected) {
+  for (const id of hubFields) {
+    const select = byId(id);
+    const saved = selected[id] || '';
+    select.replaceChildren(new Option('沿用原本聲線', ''));
+    for (const model of hubModels) {
+      const option = new Option(model.name + (model.online ? '' : '（離線）'), model.id);
+      option.disabled = !model.online;
+      select.add(option);
+    }
+    if (saved && !hubModels.some(model => model.id === saved)) {
+      const option = new Option(`已選擇：${saved}（未確認）`, saved);
+      option.disabled = true;
+      select.add(option);
+    }
+    select.value = saved;
+  }
+}
+
+function hubNotice(text, error = false) {
+  const status = byId('hub-status');
+  status.textContent = text;
+  status.dataset.error = error;
+}
+
 function updateControls(value) {
   runtime = value;
   const state = value.state;
@@ -96,6 +128,7 @@ function updateControls(value) {
   byId('intent-title').textContent = intentBot ? `${intentBot} 未開啟 Message Content Intent` : '';
   form.inert = updating;
   byId('start').disabled = busy || active || updating || !loaded;
+  byId('verify-hub').disabled = busy || updating || !loaded;
   byId('stop').disabled = busy || !active || state === 'stopping';
   const ready = value.panel_url && state === 'ready';
   byId('operations').hidden = !ready;
@@ -130,7 +163,7 @@ function updateControls(value) {
 
 function input() {
   const data = {tts: byId('tts').value, hub_url: byId('hub_url').value.trim(),
-    ai: byId('ai').checked, panel_port: Number(byId('panel_port').value)};
+    ai: byId('ai').checked, panel_port: Number(byId('panel_port').value), ...selectedHubModels()};
   data.cookies_file = byId('cookies_file').value.trim();
   data.u2501_ai = byId('u2501_ai').checked;
   for (const id of promptFields) {
@@ -191,6 +224,11 @@ function updateChoices() {
 }
 
 form.addEventListener('input', () => { edited = true; showFields(); });
+for (const id of ['hub_url', 'hub_key']) byId(id).addEventListener('input', () => {
+  hubModels = [];
+  renderHubModels(selectedHubModels());
+  hubNotice('');
+});
 form.addEventListener('submit', (event) => { event.preventDefault(); perform(() => save(input())); });
 for (const button of document.querySelectorAll('[data-reset-prompt]')) button.addEventListener('click', () => {
   const id = button.dataset.resetPrompt;
@@ -252,9 +290,23 @@ byId('install').addEventListener('click', () => perform(async () => {
   notify('已開始下載 BGE-small-zh。');
 }));
 byId('verify-hub').addEventListener('click', () => perform(async () => {
-  if (edited) await save(input());
-  const value = await api('/api/actions/verify-hub', {});
-  notify(`Voice Hub 已連線，可用模型：${value.models} 個。`);
+  const current = () => [byId('hub_url').value.trim(), byId('hub_key').value.trim()];
+  const [hub_url, hub_key] = current();
+  const stillCurrent = () => current().every((value, index) => value === [hub_url, hub_key][index]);
+  hubNotice('正在檢查模型…');
+  try {
+    const {choices} = await api('/api/actions/verify-hub', hub_key ? {hub_url, hub_key} : {hub_url});
+    if (!stillCurrent()) return;
+    hubModels = choices;
+    renderHubModels(selectedHubModels());
+    const online = choices.filter(model => model.online).length;
+    hubNotice(`在線 ${online} 個 · 離線 ${choices.length - online} 個`);
+  } catch (error) {
+    if (!stillCurrent()) return;
+    hubModels = [];
+    renderHubModels(selectedHubModels());
+    hubNotice(error.message, true);
+  }
 }));
 
 async function initialize() {

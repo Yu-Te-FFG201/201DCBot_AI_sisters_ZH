@@ -16,11 +16,17 @@ from bot.config import Settings
 from bot.runtime.tasks import BackgroundTasks
 from bot.runtime.workers import run_blocking
 from bot.runtime.limits import BoundedAsyncGate
+from bot.services.voice_hub_catalog import parse_hub_catalog
 
 
 logger = logging.getLogger(__name__)
 VoiceProfile = Literal["primary", "secondary", "tertiary", "quaternary"]
 HUB_TEXT_LIMIT = 500
+HUB_DEFAULT_MODELS = {"primary": "murasame", "secondary": "kayoko", "tertiary": "mutsumi", "quaternary": "macarthur"}
+
+
+def hub_model_for(profile: VoiceProfile) -> str:
+    return os.getenv(f"TTS_GATEWAY_{profile.upper()}_MODEL", "").strip() or HUB_DEFAULT_MODELS[profile]
 
 
 @dataclass(frozen=True)
@@ -187,9 +193,8 @@ class TTSService:
         voice_profile: VoiceProfile,
     ) -> Path:
         if os.getenv("TTS_GATEWAY_URL", "").strip():
-            model_ids = {"primary": "murasame", "secondary": "kayoko", "tertiary": "mutsumi", "quaternary": "macarthur"}
             profile = self._gpt_sovits_profile(voice_profile)
-            return await self.synthesize_model(text, model_ids[voice_profile], profile.text_lang)
+            return await self.synthesize_model(text, hub_model_for(voice_profile), profile.text_lang)
         profile = self._gpt_sovits_profile(voice_profile)
         if not profile.ref_audio_path:
             raise RuntimeError(f"{profile.name} 缺少 GPT-SoVITS 參考音訊設定。")
@@ -249,18 +254,13 @@ class TTSService:
             async with httpx.AsyncClient(timeout=2, follow_redirects=False) as client:
                 response = await client.get(url + "/v1/models", headers=headers)
                 response.raise_for_status()
-                models = response.json()["data"]
-        except (httpx.HTTPError, ValueError, KeyError) as exc:
+                payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
             raise RuntimeError("無法取得 Voice Hub 模型清單，請稍後再試。") from exc
-        if not isinstance(models, list) or any(
-            not isinstance(model, dict)
-            or not isinstance(model.get("id"), str)
-            or not 1 <= len(model["id"]) <= 100
-            or not isinstance(model.get("name"), str)
-            or not model["name"]
-            for model in models
-        ):
-            raise RuntimeError("Voice Hub 模型清單格式不正確。")
+        try:
+            models = parse_hub_catalog(payload)
+        except ValueError as exc:
+            raise RuntimeError("Voice Hub 模型清單格式不正確。") from exc
         self._hub_model_cache = (time.monotonic(), models)
         return models
 

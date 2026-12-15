@@ -14,7 +14,7 @@ from discord.ext import commands
 from bot.application.speech import SpeechApplication
 from bot.cogs.music import ensure_voice
 from bot.services.translation_service import TranslationService
-from bot.services.tts_service import HUB_TEXT_LIMIT, TTSService, VoiceProfile
+from bot.services.tts_service import HUB_TEXT_LIMIT, TTSService, VoiceProfile, hub_model_for
 from bot.services.taiwan_guoyu import taiwan_guoyu_reading
 from bot.services.chat_identity import get_identity
 from bot.runtime.tasks import BackgroundTasks
@@ -328,7 +328,7 @@ class TextToSpeech(commands.Cog):
                 await ctx.reply(str(exc))
                 return
         if normalized_mode in {"on", "start", "enable"}:
-            normalized_mode = "kayoko" if get_identity(self.bot).voice_profile == "secondary" else "murasame"
+            normalized_mode = hub_model_for(get_identity(self.bot).voice_profile)
 
         if normalized_mode in {"google", "google-tts"}:
             selected_model = {
@@ -438,7 +438,7 @@ class TextToSpeech(commands.Cog):
             await self._disable_auto_tts(ctx)
             return
         if normalized_mode in {"on", "start", "enable"}:
-            normalized_mode = "kayoko" if get_identity(self.bot).voice_profile == "secondary" else "murasame"
+            normalized_mode = hub_model_for(get_identity(self.bot).voice_profile)
 
         if normalized_mode in {"google", "google-tts"}:
             selected_model = {

@@ -18,7 +18,7 @@
 在 Ubuntu 22.04 x86-64（glibc 2.35）建置及驗證。Alpine、ARM 與較舊的發行版不在本二進位包的支援範圍。保留 `DC-Sounder` 旁的 `_internal/` 和 `media-tools/`。v0.1.3 起內附 FFmpeg 與 Opus，不必另外安裝。
 
 ```bash
-tar -xzf DC-Sounder-0.1.6-linux-x86_64.tar.gz
+tar -xzf DC-Sounder-0.1.9-linux-x86_64.tar.gz
 cd DC-Sounder
 ./DC-Sounder
 ```
@@ -93,6 +93,7 @@ Linux 原始碼常駐模式改用本機 `.env` 的 `OPENAI_API_KEY`、`GEMINI_AP
 ## 選用設定
 
 - **語音**：預設 Edge TTS。也可填自己的 Voice Hub 網址與金鑰。安裝包不包含 Voice Hub 服務、聲線素材或 API 帳號。
+  - 選擇 Voice Hub 後，按「檢查可用模型」可查看在線／離線狀態，不會自動儲存設定。可為兩台 Bot 分別選擇在線模型作為預設聲線。儲存後重啟 Bot 生效，指令指定的音色仍優先。
 - **AI 聊天**：預設關閉。啟用後填自己的 Gemini 金鑰，可每行填一組。I401 與 U2501 的角色提示詞分別可編輯、恢復預設；U2501 聊天另外開關。
 - **查看記憶庫**：從本機操作面板開啟唯讀檢視，可切換 I401／U2501 並搜尋分類。未啟用 AI 的機器人可能尚未建立資料庫。
 - **音樂 Cookie**：可填私人的 Netscape `cookies.txt` 本機路徑，留空即未登入。不建議分享 Cookie 檔。
