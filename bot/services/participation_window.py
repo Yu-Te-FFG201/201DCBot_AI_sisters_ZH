@@ -22,6 +22,7 @@ def message_text(message):
 
 def is_conversation_reply(message, bot_id):
     return (getattr(getattr(message,'author',None),'id',None)==bot_id
+            and not getattr(getattr(message,'flags',None),'suppress_notifications',False)
             and bool(message_text(message)) and not _NOTICE.match(message_text(message)))
 
 

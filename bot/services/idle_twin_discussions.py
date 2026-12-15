@@ -100,14 +100,13 @@ class IdleTwinDiscussions:
                     if not answer or answer.strip().upper().rstrip('.。')=='SKIP':status='quiet';break
                     text=answer.replace('[[下一則]]','\n')[:1500]
                     guild=owner.bot.get_guild(channel.guild.id);destination=guild.get_channel_or_thread(channel.id)
-                    human=guild.get_member(member.id);client=getattr(guild,'voice_client',None)
-                    view=owner.speech_view(human) if human and client and client.channel.id==channel.id else None
                     source_id=next((ident for ident in key if type(ident) is int and ident>0),None)
                     feedback={'topic_key':list(key),'turn':index+1,'already_said':spoken}
                     if not permitted():status='interrupted';break
+                    # Idle exchanges remain text-only even when the bot is connected to voice.
                     post=await send_chat_response(owner,destination.send,text,channel=destination,
                         source_message_id=source_id,trigger_kind='idle_twin',context_snapshot=feedback,
-                        allowed_mentions=discord.AllowedMentions.none(),view=view,silent=True)
+                        allowed_mentions=discord.AllowedMentions.none(),silent=True)
                     if not permitted():
                         try:await post.delete()
                         except discord.HTTPException:
@@ -123,7 +122,6 @@ class IdleTwinDiscussions:
                                 'ON CONFLICT(guild_id,channel_id) DO UPDATE SET '
                                 'starter=excluded.starter,opened_at=excluded.opened_at',
                                 (channel.guild.id,channel.id,owner.identity.key,time()))
-                    if view is not None and permitted():owner.start_speech(view,destination,text)
         except Exception as exc:
             import logging
             logging.getLogger(__name__).warning('Idle twin discussion ended: %s',type(exc).__name__)
