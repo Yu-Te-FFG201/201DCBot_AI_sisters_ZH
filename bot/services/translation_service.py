@@ -255,5 +255,5 @@ class TranslationService:
         normalized = GOOGLE_LANGUAGE_CODES.get(target.lower(), target)
         supported = {code.lower(): code for code in self.available_languages(self.settings.translate_backend)}
         if normalized.lower() not in supported:
-            raise ValueError(f"不支援的目標語言：`{target}`。請使用 `/trhelp` 查看可用語言。")
+            raise ValueError(f"不支援的目標語言：`{target}`。請使用 `/help` 查看翻譯說明，或使用 target 自動完成選單。")
         return supported[normalized.lower()]

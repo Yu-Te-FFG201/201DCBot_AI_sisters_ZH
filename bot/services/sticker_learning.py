@@ -241,6 +241,6 @@ class StickerLearning:
             except httpx.HTTPStatusError as exc:
                 return f'建庫 API 回傳 HTTP {exc.response.status_code}，沒有保存描述或自動重送。'
             except (ValueError,TypeError,KeyError,IndexError,httpx.HTTPError,TimeoutError):
-                return '建庫沒有取得完整可靠的描述，未自動重送。請查看 /geminiquota 的建庫額度，或人工 correct。'
+                return '建庫沒有取得完整可靠的描述，未自動重送。請查看 /ai action:quota（維運者） 的建庫額度，或人工 correct。'
             finally:
                 for row in claimed:self.chat.assets.finish(row,error='incomplete')

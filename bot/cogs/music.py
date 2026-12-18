@@ -29,6 +29,7 @@ class QueuedTrack:
     info: AudioInfo
     requested_by: str
     id: str = field(default_factory=lambda: uuid4().hex)
+    requester_id: int | None = None
 
 
 @dataclass
@@ -58,7 +59,7 @@ async def ensure_voice(ctx: commands.Context) -> discord.VoiceClient:
     if not ctx.author.voice or not ctx.author.voice.channel:
         raise RuntimeError("請先加入語音頻道。")
 
-    return await ensure_voice_channel(ctx.bot, ctx.author.voice.channel)
+    return await ensure_voice_channel(ctx.bot, ctx.author.voice.channel, allow_move=False)
 
 
 class MusicControls(discord.ui.View):
@@ -230,7 +231,7 @@ class Music(commands.Cog):
         if getattr(getattr(member, 'voice', None), 'channel', None) != voice_channel:
             raise RuntimeError('你已離開原本的語音頻道，這次沒有加入歌曲。')
         self.cancel_idle_disconnect(guild)
-        self.application.append_track(guild, QueuedTrack(info=info, requested_by=member.display_name))
+        self.application.append_track(guild, QueuedTrack(info=info, requested_by=member.display_name, requester_id=member.id))
         await self.application.start_if_idle(guild, channel, voice_client)
         return info
 
@@ -381,7 +382,7 @@ class Music(commands.Cog):
             track = state.queue.popleft()
             try:
                 refreshed_info = await self.resolver.resolve(track.info.webpage_url)
-                track = QueuedTrack(info=refreshed_info, requested_by=track.requested_by, id=track.id)
+                track = QueuedTrack(info=refreshed_info, requested_by=track.requested_by, id=track.id, requester_id=track.requester_id)
             except (DownloadError, RuntimeError) as exc:
                 await channel.send(
                     f"\u7121\u6cd5\u5237\u65b0\u97f3\u8a0a\u9023\u7d50\uff0c\u5df2\u8df3\u904e\uff1a{track.info.title}\n"
@@ -420,7 +421,11 @@ class Music(commands.Cog):
             )
     @commands.hybrid_command(name="join", description="讓機器人加入你目前所在的語音頻道。")
     async def join(self, ctx: commands.Context) -> None:
-        voice_client = await ensure_voice(ctx)
+        try:
+            voice_client = await ensure_voice(ctx)
+        except (RuntimeError, commands.NoPrivateMessage) as exc:
+            await ctx.reply(str(exc))
+            return
         self.schedule_idle_disconnect(ctx.guild, ctx.channel)
         await ctx.reply(f"已加入 `{voice_client.channel}`。")
 
@@ -428,10 +433,14 @@ class Music(commands.Cog):
     @app_commands.describe(query="YouTube/Bilibili 網址，或要搜尋的歌曲關鍵字。")
     async def play(self, ctx: commands.Context, *, query: str) -> None:
         status_message = await ctx.reply("正在載入音訊...")
-        voice_client = await ensure_voice(ctx)
+        try:
+            voice_client = await ensure_voice(ctx)
+        except (RuntimeError, commands.NoPrivateMessage) as exc:
+            await status_message.edit(content=str(exc))
+            return
         self.cancel_idle_disconnect(ctx.guild)
         info = await self.resolver.resolve(query)
-        track = QueuedTrack(info=info, requested_by=ctx.author.display_name)
+        track = QueuedTrack(info=info, requested_by=ctx.author.display_name, requester_id=ctx.author.id)
 
         if not ctx.guild:
             return
@@ -446,6 +455,36 @@ class Music(commands.Cog):
 
         await self.application.start_if_idle(ctx.guild, ctx.channel, voice_client)
 
+    def can_control(self, guild, member, *, destructive=False):
+        client = guild.voice_client if guild else None
+        channel = getattr(client, "channel", None)
+        if channel is None or getattr(getattr(member, "voice", None), "channel", None) != channel:
+            return False
+        if not destructive:
+            return True
+        state = self.get_state(guild)
+        track = state.current or (state.queue[0] if state.queue else None)
+        return bool(channel.permissions_for(member).manage_channels
+                    or any(role.name.casefold() == "dj" for role in getattr(member, "roles", ()))
+                    or (track and track.requester_id == member.id)
+                    or (track is None and not self.has_other_voice_work(guild, channel.id)))
+
+    def has_other_voice_work(self, guild, channel_id):
+        tts = self.bot.get_cog("TextToSpeech")
+        return bool(tts and tts.has_auto_tts_in_voice_channel(guild.id, channel_id))
+
+    async def check_context_control(self, ctx, *, destructive=False):
+        if self.can_control(ctx.guild, ctx.author, destructive=destructive):
+            return True
+        await ctx.reply("請加入機器人所在的語音頻道；停止或離開需目前點歌者、DJ 或管理頻道權限。")
+        return False
+
+    async def check_interaction_control(self, interaction, *, destructive=False):
+        if self.can_control(interaction.guild, interaction.user, destructive=destructive):
+            return True
+        await interaction.response.send_message("請加入機器人所在的語音頻道；停止需目前點歌者、DJ 或管理頻道權限。", ephemeral=True)
+        return False
+
     @commands.hybrid_command(name="volume", aliases=["vol"], description="查看或設定播放音量，範圍 0 到 100。")
     @app_commands.describe(percent="要設定的音量百分比，範圍 0 到 100；留空則顯示目前音量。")
     async def volume(self, ctx: commands.Context, percent: int | None = None) -> None:
@@ -454,6 +493,8 @@ class Music(commands.Cog):
             await ctx.reply(f"目前音量：{current}%")
             return
 
+        if not await self.check_context_control(ctx):
+            return
         if percent < 0 or percent > 100:
             await ctx.reply("音量必須介於 0 到 100。")
             return
@@ -465,6 +506,8 @@ class Music(commands.Cog):
 
     @commands.hybrid_command(name="stop", description="停止目前音訊並清空播放清單。")
     async def stop(self, ctx: commands.Context) -> None:
+        if not await self.check_context_control(ctx, destructive=True):
+            return
         if not ctx.guild:
             return
 
@@ -475,6 +518,8 @@ class Music(commands.Cog):
 
     @commands.hybrid_command(name="skip", aliases=["next"], description="跳到播放清單中的下一首。")
     async def skip(self, ctx: commands.Context) -> None:
+        if not await self.check_context_control(ctx, destructive=False):
+            return
         if ctx.guild and self.application.skip_playing(ctx.guild):
             await ctx.reply("已跳到下一首。")
             return
@@ -482,6 +527,8 @@ class Music(commands.Cog):
 
     @commands.hybrid_command(name="leave", aliases=["disconnect"], description="讓機器人離開語音頻道。")
     async def leave(self, ctx: commands.Context) -> None:
+        if not await self.check_context_control(ctx, destructive=True):
+            return
         if ctx.guild:
             state = self.get_state(ctx.guild)
             state.queue.clear()
@@ -498,6 +545,8 @@ class Music(commands.Cog):
         await ctx.reply("我目前不在語音頻道內。")
 
     async def stop_from_interaction(self, interaction: discord.Interaction) -> None:
+        if not await self.check_interaction_control(interaction, destructive=True):
+            return
         if not interaction.guild:
             await interaction.response.send_message("這個功能只能在伺服器內使用。", ephemeral=True)
             return
@@ -506,6 +555,8 @@ class Music(commands.Cog):
         await interaction.response.send_message("已停止播放並清空播放清單。", ephemeral=True)
 
     async def play_pause_from_interaction(self, interaction: discord.Interaction) -> None:
+        if not await self.check_interaction_control(interaction, destructive=False):
+            return
         await interaction.response.defer()
         if not interaction.guild:
             return
@@ -526,6 +577,8 @@ class Music(commands.Cog):
                 await self.play_next(interaction.guild, interaction.channel)
 
     async def next_from_interaction(self, interaction: discord.Interaction) -> None:
+        if not await self.check_interaction_control(interaction, destructive=False):
+            return
         if not interaction.guild:
             await interaction.response.send_message("這個功能只能在伺服器內使用。", ephemeral=True)
             return

@@ -6,76 +6,85 @@ from discord.ext import commands
 from bot.services.chat_identity import I401, U2501, discord_address
 
 
-MUSIC = (
-    ("/play query:<網址或關鍵字>", "把 YouTube／Bilibili 音訊加入播放清單。"),
-    ("/join", "加入你所在的語音頻道。"),
-    ("/skip", "跳到下一首。"),
-    ("/stop", "停止並清空播放清單。"),
-    ("/leave", "離開語音頻道。"),
-    ("/volume [percent:0–100]", "調整音樂音量；留空查看。"),
-)
-MODERATION = (
-    ("/clear amount:<1–100> [user:<成員>]", "刪除本頻道近期訊息；可只刪指定成員。需要「管理訊息」。"),
-)
-SPEECH = (
-    ("/t text:<文字> [model] [accent]", "在語音頻道朗讀；可選音色或台語腔實驗，也可用按鈕終止生成。"),
-    ("/tauto [mode] [language] [accent]", "自動朗讀你在本聊天室的後續訊息。預設中英，可選日中英或 Google 小姐；`mode:off` 關閉。"),
-    ("/trtauto [mode] [language]", "把後續訊息翻譯後朗讀，可選繁中、簡中、英或日文；`mode:off` 關閉。與 `/tauto` 共用設定。"),
-)
-CAPTIONS = (
-    ("/transnow user:<成員> [language]", "辨識同一語音頻道的指定成員，並提供字幕與翻譯網頁。"),
-    ("/transstop [user]", "結束字幕；留空會結束你啟用的字幕或自己的字幕。"),
-    ("/transgroup user1:<成員> [user2] [user3] [user4] [language]", "最多四人共用字幕網頁；辨識語言可選中、英、日或自動。"),
-    ("/transgroupstop", "結束你開啟的群組字幕；具「管理伺服器」權限者可結束本伺服器的群組字幕。"),
-)
-TRANSLATION = (
-    ("/tr target:<語言> text:<文字>", "翻譯文字。"),
-    ("/trhelp", "查看支援的語言與縮寫。"),
-)
-CHAT = (
-    ("/ask message:<文字> [fresh]", "和這台 Bot 聊天；可選擇開啟新對話。"),
-    ("/chatwatch action:start", "在目前聊天室開啟主動接話。`action:status` 查看，`action:stop` 關閉；`action:judge` 可調整判斷模式。需要「管理頻道」。"),
-    ("/chatmodel [mode]", "按頻道選擇 OpenAI、Gemini 或 DeepSeek；`mode:auto` 恢復預設，`mode:status` 查看。切換需要「管理頻道」。"),
-    ("/chatvoice action:<start/status/stop> [mode]", "邀請 Bot 在語音頻道的內建聊天室接你的文字；AI 聊天預設靜音，不收聽語音。"),
-    ("訊息右鍵／長按 → 應用程式", "在機器人回覆上選擇靜音、恢復放送或不是和你講話!。語音喚醒可朗讀回覆，手動靜音仍有效。"),
-    ("/geminiquota", "查看模型用量與主動接話額度。"),
-)
-MEMORY = (
-    ("/chatprofile", "私下查看熟悉度、好感度與最近變動。"),
-    ("/chatmemory action:<操作>", "`list/save/clear` 管理長期記憶；`recent` 查看短期對話；`events/open/timeline/episode/forget` 管理事件；`persona/persona_history/persona_reset` 查看或重設性格。"),
-    ("/chatrecent", "查看短期對話與保留時間。"),
-    ("/chatevents", "查看伺服器共享事件及最近進展。"),
-    ("/chatpersona", "查看這台 Bot 的說話風格。"),
-    ("/chatstickers [action]", "查看或修正貼圖／表情符號語意庫。"),
-)
-
-
-def help_embed(bot: commands.Bot, guild=None) -> discord.Embed:
+def help_embed(bot: commands.Bot, guild=None, *, permissions=None, maintainer=False) -> discord.Embed:
     voice = getattr(bot, "service_role", "") == "voice-service"
     name = discord_address(bot, guild, identity=I401 if voice else U2501).name
-    embed = discord.Embed(
-        title=f"{name} · {'語音服務' if voice else '音樂與管理'}指令",
-        color=discord.Color.blurple(),
-    )
-    groups = (
-        ("音樂", MUSIC), ("管理", MODERATION), ("語音朗讀", SPEECH), ("文字翻譯", TRANSLATION),
-        ("語音字幕", CAPTIONS), ("AI 聊天與監看", CHAT), ("聊天記憶", MEMORY),
-    )
-    for title, entries in groups:
-        lines = [
-            f"`{usage}` · {description}" for usage, description in entries
-            if bot.tree.get_command(usage.split(maxsplit=1)[0][1:]) is not None
-        ]
-        if lines:
-            embed.add_field(name=title, value="\n".join(lines), inline=False)
+    embed = discord.Embed(title=f"{name} · {'語音服務' if voice else '音樂與管理'}指令",
+                          color=discord.Color.blurple())
+
+    def field(name, command, lines):
+        if bot.tree.get_command(command) is not None:
+            embed.add_field(name=name, value="\n".join(lines), inline=False)
+
+    manage_channels = bool(permissions and permissions.manage_channels)
+    manage_guild = bool(permissions and permissions.manage_guild)
+    field("基本", "help", ["`/help` 顯示本機器人指令。"])
+    field("音樂", "play", [
+        "`/play query` 點歌 · `/join` 加入語音",
+        "`/skip` 下一首 · `/volume [percent]` 音量",
+        "`/stop` 停止並清空 · `/leave` 離開（目前點歌者、DJ 或頻道管理者）",
+        "播放控制須與 Bot 同頻道。音量查詢不限頻道。"])
+    if permissions and permissions.manage_messages:
+        field("訊息管理", "clear", ["`/clear amount` 或 `/clear minutes`，可指定 user；大量清除須 confirm。"])
+    field("朗讀", "t", ["`/t text [model] [accent]` 單次朗讀。"])
+    field("自動朗讀", "tauto", [
+        "`/tauto action:start [mode] [language] [accent]` 原文朗讀（中英或日中英）",
+        "`/tauto action:translate [mode] [language]` 翻譯朗讀（繁中、簡中、英、日）",
+        "`/tauto action:stop` 關閉 · `/tauto action:status` 查看"])
+    translation = bot.get_cog("Translate")
+    if translation and bot.tree.get_command("tr") is not None:
+        from bot.cogs.translate import build_language_help
+        lines = build_language_help("/", translation.language_options()).splitlines()
+        chunks = ["`/tr target text` 翻譯，target 可搜尋語言名稱或縮寫。"]
+        for line in lines:
+            if len(chunks[-1]) + len(line) + 1 > 1000:
+                chunks.append(line)
+            else:
+                chunks[-1] += "\n" + line
+        for index, chunk in enumerate(chunks):
+            embed.add_field(name="翻譯" if not index else "翻譯語言（續）", value=chunk, inline=False)
+    field("即時字幕", "caption", [
+        "`/caption action:start [user] [language]` 開啟本人或指定成員字幕",
+        "`/caption action:group user [user2…4] [language]` 最多四人",
+        "`/caption action:stop [user]` 結束個人字幕 · `/caption action:groupstop` 結束群組",
+        "須在同一語音頻道，被辨識者須同意；字幕連結私下傳送，結束後失效。"])
+    field("語音喚醒", "voicewake", [
+        "`/voicewake action:status/trial/label` 查詢、試叫、標註本人",
+        "`/voicewake action:start mode:chat/transcribe/wake` 啟動（管理頻道）",
+        "`/voicewake action:stop` 停止（發起者或管理頻道）",
+        *(["`/voicewake action:export` 匯出報告"] if maintainer else []),
+        "喚醒詞：嘿／OK 四零一、二五零一。"])
+    field("AI 聊天", "ask", ["`/ask message [fresh]` 聊天或新對話", "`/profile` 私下查看互動資料", "`/chatvoice action:start/status/stop [mode]` 語音聊天室接話",
+        "訊息右鍵功能：靜音、恢復放送、不是和你講話!"])
+    memory = ["`/memory action:list/save/clear` 個人長期記憶", "`/memory action:recent` 短期對話 · `/memory action:people` 人物 · `/memory action:experiences` 經歷",
+              "`/memory action:events/open/timeline/episode` 共享事件", "`/memory action:persona/history` 查看人格",
+              "儲存填 text；查看單一事件填 event_id；分頁查詢可填 page。"]
+    if manage_channels or manage_guild:
+        memory.append("`/memory action:forget event_id confirm:True` 移除事件（須所有來源頻道管理權或管理伺服器）")
+    if manage_guild:
+        memory.append("`/memory action:reset confirm:True` 重設人格")
+    if maintainer:
+        memory.append("`/memory action:semantic` 語意記憶診斷")
+    field("記憶", "memory", memory)
+    ai = ["`/ai action:model` 查看模型 · `/ai action:watch` 接話狀態",
+          "`/ai action:stickers/stickers_pending` 查看貼圖語意"]
+    if manage_channels:
+        ai.extend(["`/ai action:watch_start/watch_stop` 開關接話",
+                   "`/ai action:watch_judge_active/watch_judge_shadow/watch_judge_off` 判斷模式",
+                   "`/ai action:model_auto/model_openai/model_gemini/model_deepseek` 切換模型"])
+    if manage_guild:
+        ai.append("`/ai action:stickers_learn/stickers_correct/stickers_meaning/stickers_forget` 維護貼圖，可填 asset_id、kind、text")
+    if maintainer:
+        ai.append("`/ai action:quota` 模型用量與維運資訊")
+    field("AI 管理", "ai", ai)
     if not voice:
-        embed.add_field(name="動態語音", value="已設定入口時，加入入口頻道會建立專屬語音房；無人時自動刪除。", inline=False)
-    if bot.tree.get_command("chatwatch") is None:
+        embed.add_field(name="動態語音", value="加入已設定的入口，建立專屬語音房；無人時自動刪除。", inline=False)
+    if bot.tree.get_command("ai") is None:
         extra = "" if voice else "，並勾選「啟用 U2501 的 AI 聊天」"
         embed.add_field(name="尚未啟用 AI 聊天",
-                        value=f"在設定台開啟 AI 聊天並填寫任一模型金鑰{extra}。儲存後重啟 Bot，才會同步 `/chatwatch` 等指令。",
+                        value=f"在設定台開啟 AI 聊天並填寫任一模型金鑰{extra}。儲存後重啟 Bot，才會同步 `/ai` 等指令。",
                         inline=False)
-    embed.set_footer(text="/help · 在目前聊天室顯示這台 Bot 的指令")
+    embed.set_footer(text="依目前 Bot 與你的使用權限顯示")
     return embed
 
 
@@ -83,9 +92,12 @@ class Help(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
 
-    @commands.hybrid_command(name="help", description="在目前聊天室顯示這台機器人的指令說明。")
+    @commands.hybrid_command(name="help", description="顯示本機器人指令與使用權限。")
     async def help_command(self, ctx: commands.Context) -> None:
-        await ctx.reply(embed=help_embed(self.bot, ctx.guild))
+        permissions = ctx.channel.permissions_for(ctx.author) if ctx.guild else None
+        embed = help_embed(self.bot, ctx.guild, permissions=permissions,
+                           maintainer=await self.bot.is_owner(ctx.author))
+        await ctx.reply(embed=embed, ephemeral=ctx.interaction is not None)
 
 
 async def setup(bot: commands.Bot) -> None:

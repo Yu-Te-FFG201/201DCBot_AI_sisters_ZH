@@ -134,7 +134,7 @@ class MusicRequestTests(unittest.IsolatedAsyncioTestCase):
             guild=NS(me=NS(),voice_client=voice)
             target=NS(permissions_for=lambda member:NS(view_channel=True,connect=True,speak=True))
             voice.channel=target
-            member=NS(guild=guild,voice=NS(channel=target),display_name='真人')
+            member=NS(id=7,guild=guild,voice=NS(channel=target),display_name='真人')
             channel=NS(guild=guild)
             info=NS(title='雨愛')
             cog=Music.__new__(Music)

@@ -95,9 +95,9 @@ class StickerLearningTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(self.cog.assets.get(1,'emoji',123)['state'],'ready')
     async def test_command_changes_require_management(self):
         msg=await self.prepare()
-        interaction=NS(permissions=NS(manage_channels=False),response=NS(send_message=AsyncMock()))
+        interaction=NS(permissions=NS(manage_channels=True, manage_guild=False),response=NS(send_message=AsyncMock()))
         await self.cog.sticker_commands.dispatch(interaction,'learn')
-        self.assertIn('管理頻道',interaction.response.send_message.await_args.args[0]);self.assertFalse(self.calls)
+        self.assertIn('管理伺服器',interaction.response.send_message.await_args.args[0]);self.assertFalse(self.calls)
 
     async def assert_invalid_provider_envelopes(self, payloads, *, deepseek=False):
         msg=await self.prepare()

@@ -15,11 +15,11 @@
 省略 `accent` 就是原文朗讀。`/tauto` 也提供相同 `accent` 選單：
 
 ```text
-/tauto mode:murasame accent:台語腔（近音字實驗）
+/tauto action:start mode:murasame accent:台語腔（近音字實驗）
 ```
 
 啟用後，該使用者在指定文字頻道的後續訊息都會先轉換再朗讀。
-重新執行 `/tauto` 並選「原文朗讀」即可恢復；`/tauto mode:off` 關閉。
+重新執行 `/tauto action:start` 並選「原文朗讀」即可恢復；`/tauto action:stop` 關閉。
 設定依使用者保存於執行中的訂閱，重啟或離開語音頻道後需重新啟用。
 
 ## 音節轉換

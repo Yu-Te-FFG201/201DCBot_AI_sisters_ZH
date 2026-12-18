@@ -75,7 +75,6 @@ class Translate(commands.Cog):
                 for code, name in self.language_options().items()
                 if not query or query in code.casefold() or query in name.casefold()][:25]
 
-    @app_commands.command(name="trhelp", description="查看支援的翻譯語言縮寫。")
     async def trhelp_slash_command(self, interaction: discord.Interaction) -> None:
         await interaction.response.send_message(build_language_help("/", self.language_options()), ephemeral=True)
 

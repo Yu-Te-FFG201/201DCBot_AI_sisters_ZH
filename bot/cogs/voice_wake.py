@@ -1110,8 +1110,11 @@ class VoiceWake(commands.Cog):
         manager = channel.permissions_for(member).manage_channels
         session = self.sessions.get(interaction.guild_id)
         owner = bool(session and session['owner_id'] == member.id and session['channel_id'] == channel.id)
-        if action in {'start', 'stop', 'export'} and not (manager or (action != 'start' and owner)):
-            await interaction.response.send_message('開始旁觀需要管理頻道權限；停止及匯出也可由本次發起者操作。', ephemeral=True)
+        if action == 'export' and not await self.bot.is_owner(member):
+            await interaction.response.send_message('匯出報告限 Bot 維運者。', ephemeral=True)
+            return
+        if action in {'start', 'stop'} and not (manager or (action != 'start' and owner)):
+            await interaction.response.send_message('開始旁觀需要管理頻道權限；停止也可由本次發起者操作。', ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:

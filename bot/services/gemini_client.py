@@ -93,7 +93,7 @@ class GeminiClient:
             if request_mode in budgets:
                 limit, window = budgets[request_mode]
                 if self.store.request_usage(self.clock(), request_mode, window)[0] >= limit:
-                    raise WatchQuotaExhausted('Gemini 主動接話額度已用完，已停止備援嘗試；可用 /geminiquota 查看。')
+                    raise WatchQuotaExhausted('Gemini 主動接話額度已用完，已停止備援嘗試；可用 /ai action:quota（維運者） 查看。')
             try:
                 key = self.keys.choose(excluded=attempted)
             except KeyPoolUnavailable:
@@ -145,7 +145,7 @@ class GeminiClient:
             if request_mode in REQUEST_BUDGETS:
                 limit, window = REQUEST_BUDGETS[request_mode]
                 if self.store.request_usage(self.clock(), request_mode, window)[0] >= limit:
-                    raise WatchQuotaExhausted('主動接話額度已用完，請用 /geminiquota 查看。')
+                    raise WatchQuotaExhausted('主動接話額度已用完，請用 /ai action:quota（維運者） 查看。')
             try:
                 return await self.openai.generate(prepared, request_mode, event_request, client=self.client)
             except OpenAIUnavailable:

@@ -224,7 +224,7 @@ class LocalJudgeIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_status_is_ephemeral_and_includes_local_shadow_result(self):
         interaction = NS(channel=self.channel, response=NS(send_message=AsyncMock()))
-        await GeminiChat.chatwatch.callback(self.cog, interaction, action='status')
+        await GeminiChat.chatwatch(self.cog, interaction, action='status')
         args = interaction.response.send_message.await_args
         self.assertTrue(args.kwargs['ephemeral'])
         self.assertIn('旁觀', args.args[0])
@@ -537,17 +537,17 @@ class LocalJudgeIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await restarted.close()
 
     async def test_judge_command_keeps_existing_actions_and_optional_mode(self):
-        parameters = {parameter.name: parameter for parameter in GeminiChat.chatwatch.parameters}
-        self.assertEqual({choice.value for choice in parameters['action'].choices},
-                         {'start', 'stop', 'status', 'judge'})
-        self.assertFalse(parameters['judge_mode'].required)
-        self.assertEqual({choice.value for choice in parameters['judge_mode'].choices},
-                         {'off', 'shadow', 'active'})
+        parameters = {parameter.name: parameter for parameter in GeminiChat.ai_command.parameters}
+        choices = {choice.value for choice in parameters['action'].choices}
+        self.assertEqual({choice for choice in choices if choice.startswith('watch')},
+                         {'watch', 'watch_start', 'watch_stop', 'watch_judge_off',
+                          'watch_judge_shadow', 'watch_judge_active'})
+        self.assertTrue(parameters['action'].required)
 
     async def test_judge_command_rolls_back_this_channel_ephemerally(self):
         self.activate()
-        interaction = NS(channel=self.channel, response=NS(send_message=AsyncMock()))
-        await GeminiChat.chatwatch.callback(self.cog, interaction, action='judge', judge_mode='shadow')
+        interaction = NS(channel=self.channel, permissions=discord.Permissions(manage_channels=True), response=NS(send_message=AsyncMock()))
+        await GeminiChat.chatwatch(self.cog, interaction, action='judge', judge_mode='shadow')
         self.assertEqual(self.cog.watch.judge_mode(10), 'shadow')
         self.assertEqual(self.cog.watch.judge_mode(20), 'active')
         self.assertIn(10, self.cog.proactive_channels)
@@ -555,10 +555,10 @@ class LocalJudgeIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.cog.generate.assert_not_awaited()
 
     async def test_judge_command_permission_check_still_requires_channel_management(self):
-        interaction = NS(permissions=discord.Permissions.none(), guild_id=1)
-        with self.assertRaises(discord.app_commands.MissingPermissions):
-            for check in GeminiChat.chatwatch.checks:
-                await check(interaction)
+        interaction = NS(permissions=discord.Permissions.none(), guild_id=1,
+                         channel=self.channel, response=NS(send_message=AsyncMock()))
+        await GeminiChat.chatwatch(self.cog, interaction, action='judge', judge_mode='off')
+        self.assertIn("管理頻道", interaction.response.send_message.await_args.args[0])
 
 
 if __name__ == '__main__':

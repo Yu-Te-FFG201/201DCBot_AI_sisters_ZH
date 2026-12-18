@@ -37,7 +37,11 @@ class CaptionRoutes:
             return web.json_response({"error": str(exc)}, status=503)
         session_id = request.match_info["session_id"]
         if session_id not in pipeline.sessions and session_id not in pipeline.groups:
-            return web.json_response({"error": "字幕工作不存在或已過期，請重新使用 /transnow 或 /transgroup。"}, status=404)
+            return web.json_response({"error": "字幕工作不存在或已過期，請重新使用 /caption action:start 或 /caption action:group。"}, status=404)
+        session = pipeline.sessions.get(session_id)
+        group = pipeline.groups.get(session_id)
+        if (session is not None and not session.active) or (group is not None and group.stopped_at):
+            return web.json_response({"error": "字幕工作已結束，連結已失效。"}, status=410)
         target = request.query.get("target") or None
         try:
             result = pipeline.snapshot(session_id, target)

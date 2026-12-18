@@ -90,7 +90,7 @@ class ChatWatchScheduler:
             if seeded:
                 self.state.executemany("INSERT OR IGNORE INTO watched_channels(id) VALUES (?)",
                                        ((channel_id,) for channel_id in PROACTIVE_IMAGE_CHANNELS))
-        # Enable the requested topic channel once; a later /chatwatch stop persists.
+        # Enable the requested topic channel once; a later /ai action:watch_stop persists.
         with self.state:
             seeded = self.state.execute(
                 "INSERT OR IGNORE INTO chat_feature_seeds(name) VALUES ('topic_review_channel_v1')",
@@ -213,7 +213,7 @@ class ChatWatchScheduler:
                        if window.active else '\n參與視窗：目前未開啟或已超過8則真人訊息。')
         if mode == 'active':
             status += '\n模型未確認可接話、逾時、忙碌或讀前文失敗時保持安靜。'
-        status += '\n可用 `/chatwatch action:judge judge_mode:shadow` 或 `judge_mode:off` 回退。'
+        status += '\n可用 `/ai action:watch_judge_shadow` 或 `/ai action:watch_judge_off` 回退。'
         if judge.enabled:
             if channel_id in self.observation_notes:
                 status += '\n' + self.observation_notes[channel_id]

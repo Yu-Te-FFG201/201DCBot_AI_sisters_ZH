@@ -38,7 +38,7 @@ from bot.utils.voice_connection import ensure_voice_channel
 
 
 from bot.cogs.chat_stickers import StickerCommands
-from bot.cogs.chat_memory import MemoryCommands, MemoryAction
+from bot.cogs.chat_memory import MemoryCommands
 from bot.services.conversation_store import ConversationStore
 from bot.services.gemini_client import GeminiClient
 from bot.services.gemini_output import GeminiEmptyResponse, GeminiInvalidResponse
@@ -168,7 +168,12 @@ from bot.services.chat_text import (
 LOGGER = logging.getLogger(__name__)
 
 
+async def bot_maintainer(interaction: discord.Interaction) -> bool:
+    return await interaction.client.is_owner(interaction.user)
+
+
 class GeminiChat(commands.Cog):
+
     def __init__(
         self, bot: commands.Bot, api_key: str | list[KeySpec], state: sqlite3.Connection, tpm_limit: int = 0,
     ) -> None:
@@ -433,14 +438,6 @@ class GeminiChat(commands.Cog):
         return self.history.visible_chat_history(json.dumps(status_history),channel_id,member,
                                                  member.guild.get_channel_or_thread(channel_id))
 
-    @app_commands.command(name="chatrecent", description="私下查看你在本伺服器的短期對話及剩餘保留時間。")
-    @app_commands.guild_only()
-    @app_commands.describe(page="查看第幾頁對話，預設第 1 頁。")
-    async def chatrecent(
-        self, interaction: discord.Interaction, page: app_commands.Range[int, 1, 8] = 1,
-    ) -> None:
-        await self.memory_commands.recent(interaction, page)
-
     def remember_reply(
         self, message_id: int, channel_id: int, user_id: int, history: ChatHistory, *, guild_id: int, make_current: bool = True,
         indexable: bool = True,
@@ -537,25 +534,6 @@ class GeminiChat(commands.Cog):
     def apply_auto_memories(self, request: EventRequest) -> None:
         return self.learning.apply_auto_memories(request)
 
-    @app_commands.command(name="chatpersona", description="查看此機器人在本伺服器逐步形成的說話風格。")
-    @app_commands.guild_only()
-    async def chatpersona(
-        self, interaction: discord.Interaction, action: Literal["status", "history", "reset"] = "status",
-    ) -> None:
-        await self.memory_commands.persona(interaction, action)
-
-    @app_commands.command(name="chatevents", description="查看本伺服器共用的重要事件、來源和最近進展。")
-    @app_commands.guild_only()
-    @app_commands.describe(
-        action="list 查看事件，open 待確認，episode 單件經歷，timeline 最近進展，forget 移除。",
-        event_id="查看單件經歷或移除事件時使用的編號。",
-    )
-    async def chatevents(
-        self, interaction: discord.Interaction, action: Literal["list", "open", "episode", "timeline", "forget"] = "list",
-        event_id: int | None = None,
-    ) -> None:
-        await self.memory_commands.events(interaction, action, event_id)
-
     def set_channel_watch(self, channel_id: int, enabled: bool) -> None:
         return self.watch.set_channel_watch(channel_id, enabled)
 
@@ -623,7 +601,7 @@ class GeminiChat(commands.Cog):
                      member=None,personal_snapshot=None) -> str:
         return self.contexts.chat_context(guild_id, channel_id, user_id, include_memories=include_memories, member=member, personal_snapshot=personal_snapshot)
 
-    @app_commands.command(name="chatprofile", description="私下查看你與此機器人在本伺服器的近期互動。")
+    @app_commands.command(name="profile", description="私下查看你與此機器人在本伺服器的近期互動。")
     @app_commands.guild_only()
     async def chatprofile(self, interaction: discord.Interaction) -> None:
         profile = self.familiarity.profile(interaction.guild_id, interaction.user.id)
@@ -662,18 +640,51 @@ class GeminiChat(commands.Cog):
                     author_id=message.author.id, is_bot=is_bot,
                     kind='assistant_reply' if is_bot else 'message', created_at=message.created_at.timestamp())
 
-    @app_commands.command(name="chatmemory", description="管理此機器人的長短期記憶、共享事件和說話風格。")
+    @app_commands.command(name="memory", description="管理個人記憶、共享事件及角色人格。")
     @app_commands.guild_only()
     @app_commands.describe(
-        action="選擇長期記憶、短期對話、共享事件或性格操作。", text="長期記憶內容，搭配 action:save。",
-        page="短期對話頁碼，搭配 action:recent。", event_id="事件編號，搭配 action:episode 或 action:forget。",
-    )
+        action="選擇記憶操作", text="長期記憶內容，搭配 save。",
+        page="查詢頁碼，搭配 recent、people、experiences 或 semantic。",
+        event_id="事件編號，搭配 episode 或 forget。",
+        confirm="移除共享事件或重設人格時，須選擇 True 確認。")
+    @app_commands.choices(action=[
+        app_commands.Choice(name="長期記憶｜查看", value="list"),
+        app_commands.Choice(name="長期記憶｜儲存", value="save"),
+        app_commands.Choice(name="長期記憶｜清除本人記憶", value="clear"),
+        app_commands.Choice(name="短期對話｜查看", value="recent"),
+        app_commands.Choice(name="共享事件｜查看", value="events"),
+        app_commands.Choice(name="共享事件｜待確認", value="open"),
+        app_commands.Choice(name="共享事件｜時間軸", value="timeline"),
+        app_commands.Choice(name="共享事件｜單一事件", value="episode"),
+        app_commands.Choice(name="共享事件｜移除（需權限及確認）", value="forget"),
+        app_commands.Choice(name="人格｜查看", value="persona"),
+        app_commands.Choice(name="人格｜歷史", value="history"),
+        app_commands.Choice(name="人格｜重設（需權限及確認）", value="reset"),
+        app_commands.Choice(name="人物｜查看人物及稱呼", value="people"),
+        app_commands.Choice(name="共同經歷｜查看", value="experiences"),
+        app_commands.Choice(name="語意記憶｜診斷（維運者）", value="semantic"),
+    ])
     async def chatmemory(
-        self, interaction: discord.Interaction, action: MemoryAction,
+        self, interaction: discord.Interaction, action: str,
         text: app_commands.Range[str, 1, 160] | None = None,
         page: app_commands.Range[int, 1, 8] = 1, event_id: int | None = None,
+        confirm: bool = False,
     ) -> None:
-        await self.memory_commands.dispatch(interaction, action, text=text, page=page, event_id=event_id)
+        if action not in {"list", "save", "clear", "recent", "events", "open", "timeline", "episode",
+                          "forget", "persona", "history", "reset", "people", "experiences", "semantic"}:
+            await interaction.response.send_message("請從 action 選單選擇有效功能。", ephemeral=True)
+            return
+        if action == "semantic" and not await bot_maintainer(interaction):
+            await interaction.response.send_message("此功能限 Bot 維運者。", ephemeral=True)
+            return
+        if action in {"forget", "reset"} and not confirm:
+            await interaction.response.send_message("這個操作會移除資料，請選擇 confirm:True 確認。", ephemeral=True)
+            return
+        if action == "save" and not text:
+            await interaction.response.send_message("請填寫 text，指定要儲存的記憶。", ephemeral=True)
+            return
+        operation = {"history": "persona_history", "reset": "persona_reset"}.get(action, action)
+        await self.memory_commands.dispatch(interaction, operation, text=text, page=page, event_id=event_id)
 
     async def read_voice_history(self, channel: discord.VoiceChannel) -> str:
         return await self.contexts.read_voice_history(channel)
@@ -835,22 +846,71 @@ class GeminiChat(commands.Cog):
             if before.channel is not None and before.channel.id == invite.channel_id:
                 self.end_voice_invite(member.guild)
 
-    @app_commands.command(name="chatwatch", description="控制或查看此機器人在目前頻道的主動接話。")
+    @app_commands.command(name="ai", description="查看或管理 AI 模型、用量、貼圖語意與主動接話。")
     @app_commands.guild_only()
-    @app_commands.default_permissions(manage_channels=True)
-    @app_commands.checks.has_permissions(manage_channels=True)
-    @app_commands.describe(action="start 開始，stop 停止，status 查看，judge 切換判斷方式。",
-                           judge_mode="active 本機正式判斷，shadow 旁觀，off 回退原規則。")
+    @app_commands.describe(
+        action="選擇要查看或執行的 AI 功能。",
+        asset_id="貼圖／表情 ID，僅貼圖操作使用。",
+        kind="貼圖種類，僅貼圖操作使用。",
+        text="人工修正或語意文字，僅貼圖操作使用。",
+        page="貼圖列表頁碼。")
+    @app_commands.choices(action=[
+        app_commands.Choice(name="模型｜查看目前模型", value="model"),
+        app_commands.Choice(name="模型｜自動選擇", value="model_auto"),
+        app_commands.Choice(name="模型｜使用 OpenAI", value="model_openai"),
+        app_commands.Choice(name="模型｜使用 Gemini", value="model_gemini"),
+        app_commands.Choice(name="模型｜使用 DeepSeek", value="model_deepseek"),
+        app_commands.Choice(name="用量｜查詢模型額度（維運者）", value="quota"),
+        app_commands.Choice(name="貼圖｜查看語意庫", value="stickers"),
+        app_commands.Choice(name="貼圖｜查看待辨識", value="stickers_pending"),
+        app_commands.Choice(name="貼圖｜辨識", value="stickers_learn"),
+        app_commands.Choice(name="貼圖｜修正描述", value="stickers_correct"),
+        app_commands.Choice(name="貼圖｜設定群內語意", value="stickers_meaning"),
+        app_commands.Choice(name="貼圖｜移除語意", value="stickers_forget"),
+        app_commands.Choice(name="主動接話｜查看狀態", value="watch"),
+        app_commands.Choice(name="主動接話｜開始", value="watch_start"),
+        app_commands.Choice(name="主動接話｜停止", value="watch_stop"),
+        app_commands.Choice(name="主動接話｜正式本機判斷", value="watch_judge_active"),
+        app_commands.Choice(name="主動接話｜旁觀本機判斷", value="watch_judge_shadow"),
+        app_commands.Choice(name="主動接話｜關閉本機判斷", value="watch_judge_off"),
+    ])
+    async def ai_command(
+        self, interaction: discord.Interaction, action: str, asset_id: str | None = None,
+        kind: Literal["emoji", "sticker"] = "emoji",
+        text: app_commands.Range[str, 1, 160] | None = None,
+        page: app_commands.Range[int, 1, 512] = 1,
+    ) -> None:
+        if action == "quota":
+            if not await bot_maintainer(interaction):
+                await interaction.response.send_message("此功能限 Bot 維運者。", ephemeral=True)
+                return
+            await self.geminiquota(interaction)
+        elif action in {"model", "model_auto", "model_openai", "model_gemini", "model_deepseek"}:
+            await self.chatmodel(interaction, action.removeprefix("model_") if action != "model" else "status")
+        elif action in {"stickers", "stickers_pending", "stickers_learn", "stickers_correct",
+                        "stickers_meaning", "stickers_forget"}:
+            operation = action.removeprefix("stickers_") if action != "stickers" else "list"
+            await self.chatstickers(interaction, operation, asset_id, kind, text, page)
+        elif action in {"watch", "watch_start", "watch_stop"}:
+            await self.chatwatch(interaction, action.removeprefix("watch_") if action != "watch" else "status")
+        elif action in {"watch_judge_active", "watch_judge_shadow", "watch_judge_off"}:
+            await self.chatwatch(interaction, "judge", action.removeprefix("watch_judge_"))
+        else:
+            await interaction.response.send_message("請從 action 選單選擇有效功能。", ephemeral=True)
+
     async def chatwatch(
         self, interaction: discord.Interaction, action: Literal["start", "stop", "status", "judge"],
         judge_mode: Literal["active", "shadow", "off"] | None = None,
     ) -> None:
+        if action != "status" and not interaction.permissions.manage_channels:
+            await interaction.response.send_message("修改主動接話需要「管理頻道」權限。", ephemeral=True)
+            return
         if not isinstance(interaction.channel, (discord.TextChannel, discord.VoiceChannel)):
             await interaction.response.send_message("請在文字頻道或語音頻道的內建聊天室使用。", ephemeral=True)
             return
         if action == 'judge':
             if judge_mode is None:
-                await interaction.response.send_message('請選 judge_mode：active 正式判斷、shadow 旁觀、off 原規則。', ephemeral=True)
+                await interaction.response.send_message('請選 watch_judge_active、watch_judge_shadow 或 watch_judge_off。', ephemeral=True)
                 return
             self.watch.set_judge_mode(interaction.channel.id, judge_mode)
             status = self.watch.observation_status(interaction.channel.id)
@@ -866,7 +926,7 @@ class GeminiChat(commands.Cog):
             if interaction.channel.id in PROACTIVE_IMAGE_CHANNELS:
                 topic = PROACTIVE_IMAGE_CHANNELS[interaction.channel.id].split("頻道：", 1)[0]
                 image_status = f"中解析度（{topic}）" if enabled else f"已停止（{topic}）"
-                status += f"\n本頻道自動看圖：{image_status}；受下列冷卻與額度限制，可用 `/geminiquota` 查詢。"
+                status += f"\n本頻道自動看圖：{image_status}；受下列冷卻與額度限制，可用 `/ai action:quota`（維運者） 查詢。"
                 status += "\n" + self.image_watch_budget_status()
             if enabled and isinstance(interaction.channel, discord.VoiceChannel):
                 if voice_watch_occupied(interaction.channel):
@@ -886,18 +946,6 @@ class GeminiChat(commands.Cog):
         result = "已開始在這個頻道偶爾接話。" if enabled else "已停止在這個頻道主動接話。"
         await interaction.response.send_message(f"{self.identity.name} {result}", ephemeral=True)
 
-    @chatwatch.error
-    async def chatwatch_error(
-        self, interaction: discord.Interaction, error: app_commands.AppCommandError,
-    ) -> None:
-        if isinstance(error, app_commands.MissingPermissions):
-            await interaction.response.send_message("需要「管理頻道」權限。", ephemeral=True)
-            return
-        raise error
-
-    @app_commands.command(name="chatstickers", description="查看、少量辨識或人工修正本伺服器貼圖語意庫。")
-    @app_commands.guild_only()
-    @app_commands.default_permissions(manage_channels=True)
     async def chatstickers(self, interaction: discord.Interaction,
                            action: Literal["list", "pending", "learn", "correct", "meaning", "forget"] = "list",
                            asset_id: str | None = None, kind: Literal["emoji", "sticker"] = "emoji",
@@ -908,10 +956,6 @@ class GeminiChat(commands.Cog):
             await interaction.response.send_message('asset_id 請填數字 ID。',ephemeral=True);return
         await self.sticker_commands.dispatch(interaction,action,asset_id=ident,kind=kind,text=text,page=page)
 
-    @app_commands.command(name="chatmodel", description="查看或切換本頻道的聊天模型：OpenAI、Gemini 或 DeepSeek。")
-    @app_commands.guild_only()
-    @app_commands.default_permissions(manage_channels=True)
-    @app_commands.describe(mode="選擇模型；auto 恢復預設的模型順序。")
     async def chatmodel(self, interaction: discord.Interaction,
                         mode: Literal["status", "auto", "openai", "gemini", "deepseek"] = "status") -> None:
         if mode!='status':
@@ -931,8 +975,6 @@ class GeminiChat(commands.Cog):
         await interaction.response.send_message(f'{self.identity.name} 本頻道模型：{label}。\n'+self.gemini.openai.status(),
                                                ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
-    @app_commands.command(name="geminiquota", description="查看此機器人記錄的模型用量與主動接話額度。")
-    @app_commands.guild_only()
     async def geminiquota(self, interaction: discord.Interaction) -> None:
         now = time()
         input_tokens, unknown_requests, total_tokens, request_count = self.history.quota_totals(now)
@@ -956,7 +998,9 @@ class GeminiChat(commands.Cog):
             lines.append("最近 60 秒有請求尚無 token 用量，暫時無法估算剩餘額度。")
         lines.append(f"專案正式用量與上限請看 [Google AI Studio](https://aistudio.google.com/rate-limit)。這裡只統計 {self.identity.name} 發出的請求。")
         lines.append(self.gemini.outputs.summary())
+        lines.append("**OpenAI**")
         lines.append(self.gemini.openai.status())
+        lines.append("**DeepSeek**")
         lines.append(self.gemini.deepseek.status())
         lines.append(f"靜態貼圖建庫還可用 {self.asset_learning.remaining()}/2 次API嘗試（滾動24小時；最多4張／批）")
         route=self.gemini.routing.get(getattr(interaction,'guild_id',None),getattr(interaction,'channel_id',None))

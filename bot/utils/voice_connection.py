@@ -29,7 +29,7 @@ async def ensure_voice_channel(bot, channel, *, allow_move: bool = True) -> disc
             if not allow_move:
                 raise RuntimeError("機器人正在另一個語音頻道。")
             if captions and captions.has_active_in_voice_channel(channel.guild.id, current.channel.id):
-                raise RuntimeError("機器人正在另一個頻道提供語音字幕，請先用 /transstop 結束。")
+                raise RuntimeError("機器人正在另一個頻道提供語音字幕，請先用 /caption action:stop 結束。")
             if voice_wake_active(bot, channel.guild.id, current.channel.id):
                 raise RuntimeError('機器人正在另一個頻道觀察語音喚醒，請先用 /voicewake action:stop 結束。')
             await current.move_to(channel)

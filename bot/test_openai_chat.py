@@ -145,7 +145,7 @@ class OpenAIChatTests(unittest.IsolatedAsyncioTestCase):
         interaction = SimpleNamespace(guild_id=1, channel_id=10, user=SimpleNamespace(id=20),
                                       permissions=SimpleNamespace(manage_channels=True),
                                       response=SimpleNamespace(send_message=AsyncMock()))
-        select = GeminiChat.chatmodel.callback
+        select = GeminiChat.chatmodel
         for mode in ('deepseek', 'openai', 'auto'):
             await select(cog, interaction, mode)
             self.assertEqual(chat.routing.get(1, 10), mode)

@@ -66,6 +66,7 @@ class TTSCancelView(discord.ui.View):
 
 
 class TextToSpeech(commands.Cog):
+
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         self.application = SpeechApplication(self)
@@ -257,6 +258,10 @@ class TextToSpeech(commands.Cog):
         await self._speak(voice_client, ctx.guild, ctx.channel, text)
 
     async def _disable_auto_tts(self, ctx: commands.Context) -> None:
+        state = self.auto_tts_users.get(ctx.author.id)
+        if state and (not ctx.guild or ctx.guild.id != state.guild_id):
+            await ctx.reply("請在啟用自動朗讀的伺服器操作。")
+            return
         state = self.auto_tts_users.pop(ctx.author.id, None)
         await ctx.reply("自動 TTS 已關閉。")
         if state:
@@ -276,7 +281,11 @@ class TextToSpeech(commands.Cog):
         translate_target: str | None = None,
         accent: str = "original",
     ) -> None:
-        await ensure_voice(ctx)
+        try:
+            await ensure_voice(ctx)
+        except (RuntimeError, commands.NoPrivateMessage) as exc:
+            await ctx.reply(str(exc))
+            return
         if (
             not isinstance(ctx.author, discord.Member)
             or not ctx.author.voice
@@ -310,8 +319,80 @@ class TextToSpeech(commands.Cog):
         await ctx.reply(message)
         self.cancel_idle_disconnect(ctx.guild)
 
+    @app_commands.command(name="tauto", description="啟用、關閉或查詢原文與翻譯自動朗讀。")
+    @app_commands.guild_only()
+    @app_commands.describe(action="選擇自動朗讀功能。", mode="聲線模型。",
+                           language="原文朗讀選中英或日中英；翻譯朗讀選目標語言。",
+                           accent="口音，僅原文朗讀使用。")
+    @app_commands.choices(
+        action=[
+            app_commands.Choice(name="啟用原文朗讀", value="start"),
+            app_commands.Choice(name="啟用翻譯朗讀", value="translate"),
+            app_commands.Choice(name="關閉自動朗讀", value="stop"),
+            app_commands.Choice(name="查看目前狀態", value="status"),
+        ],
+        language=[
+            app_commands.Choice(name="原文｜中英", value="zh"),
+            app_commands.Choice(name="原文｜日中英", value="auto"),
+            app_commands.Choice(name="翻譯｜繁體中文", value="zh-TW"),
+            app_commands.Choice(name="翻譯｜簡體中文", value="zh-CN"),
+            app_commands.Choice(name="翻譯｜英文", value="en"),
+            app_commands.Choice(name="翻譯｜日文", value="ja"),
+        ],
+        accent=[app_commands.Choice(name="原文", value="original"),
+                app_commands.Choice(name="台語腔", value="taiwan-guoyu")])
+    async def auto_command(self, interaction: discord.Interaction, action: str, mode: str = "on",
+                           language: str | None = None, accent: str = "original"):
+        if action == "start":
+            if language is not None and language not in {"zh", "auto"}:
+                await interaction.response.send_message("原文朗讀請選中英或日中英。", ephemeral=True)
+                return
+            await self.auto_start(interaction, mode, language or "zh", accent)
+        elif action == "translate":
+            if language is not None and language not in {"zh-TW", "zh-CN", "en", "ja"}:
+                await interaction.response.send_message("翻譯朗讀請選繁中、簡中、英文或日文。", ephemeral=True)
+                return
+            if accent != "original":
+                await interaction.response.send_message("台語腔僅適用於原文朗讀。", ephemeral=True)
+                return
+            await self.auto_translate(interaction, mode, language or "zh-TW")
+        elif action == "stop":
+            await self.auto_stop(interaction)
+        elif action == "status":
+            await self.auto_status(interaction)
+        else:
+            await interaction.response.send_message("請從 action 選單選擇有效功能。", ephemeral=True)
+
+    async def auto_start(self, interaction: discord.Interaction, mode: str = "on", language: str = "zh", accent: str = "original"):
+        await interaction.response.defer(thinking=True, ephemeral=True)
+        ctx = await self.bot.get_context(interaction)
+        await self.tauto_command.callback(self, ctx, mode, language, accent)
+
+    async def auto_translate(self, interaction: discord.Interaction, mode: str = "on", language: str = "zh-TW"):
+        await interaction.response.defer(thinking=True, ephemeral=True)
+        ctx = await self.bot.get_context(interaction)
+        await self.trtauto_command.callback(self, ctx, mode, language)
+
+    @auto_command.autocomplete("mode")
+    async def auto_model_choices(self, interaction: discord.Interaction, current: str):
+        return await self.tauto_mode_autocomplete(interaction, current)
+
+    async def auto_stop(self, interaction: discord.Interaction):
+        ctx = await self.bot.get_context(interaction)
+        await self._disable_auto_tts(ctx)
+
+    async def auto_status(self, interaction: discord.Interaction):
+        state = self.auto_tts_users.get(interaction.user.id)
+        if state is None or state.guild_id != interaction.guild_id:
+            message = "本伺服器尚未啟用自動朗讀。"
+        else:
+            mode = f"翻譯至 {state.translate_target}" if state.translate_target else f"原文（{state.text_lang}）"
+            message = f"已啟用 {mode}｜音色 {state.model}｜口音 {state.accent}｜文字 <#{state.text_channel_id}>｜語音 <#{state.voice_channel_id}>"
+        await interaction.response.send_message(message, ephemeral=True)
+
     @commands.hybrid_command(
         name="tauto",
+        with_app_command=False,
         aliases=["ttsauto"],
         description="選擇 Voice Hub 聲線並自動朗讀，或關閉自動 TTS。",
     )
@@ -399,7 +480,6 @@ class TextToSpeech(commands.Cog):
             accent=accent,
         )
 
-    @tauto_command.autocomplete("mode")
     async def tauto_mode_autocomplete(
         self,
         interaction: discord.Interaction,
@@ -436,6 +516,7 @@ class TextToSpeech(commands.Cog):
 
     @commands.hybrid_command(
         name="trtauto",
+        with_app_command=False,
         description="將後續訊息翻譯成指定語言，再用選定聲線自動朗讀。",
     )
     @app_commands.describe(
@@ -513,7 +594,6 @@ class TextToSpeech(commands.Cog):
             translate_target=language,
         )
 
-    @trtauto_command.autocomplete("mode")
     async def trtauto_mode_autocomplete(
         self,
         interaction: discord.Interaction,

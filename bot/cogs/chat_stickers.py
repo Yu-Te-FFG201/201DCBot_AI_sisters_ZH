@@ -5,8 +5,8 @@ class StickerCommands:
     def __init__(self,chat):self.chat=chat
 
     async def dispatch(self,interaction,action,*,asset_id=None,kind='emoji',text=None,page=1):
-        if action not in {'list','pending'} and not interaction.permissions.manage_channels:
-            await interaction.response.send_message('管理貼圖庫需要「管理頻道」權限。',ephemeral=True);return
+        if action not in {'list','pending'} and not interaction.permissions.manage_guild:
+            await interaction.response.send_message('管理貼圖庫需要「管理伺服器」權限。',ephemeral=True);return
         catalog=self.chat.assets
         if asset_id is not None and not 0<asset_id<2**63:
             await interaction.response.send_message('貼圖 ID 不正確。',ephemeral=True);return

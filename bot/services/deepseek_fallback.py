@@ -86,7 +86,7 @@ class DeepSeekFallback:
                    'http_429':'API 限流','network':'網路連線異常'}.get(reason,'API 服務異常')
             return f'DeepSeek 上次發生{label}，冷卻還剩 {self.cooldown()} 秒。'
         if self.usage()[0]>=self.daily_limit:
-            return f'DeepSeek 本機滾動24小時額度已達 {self.usage()[0]}/{self.daily_limit} 次，可用 /geminiquota 查看。'
+            return f'DeepSeek 本機滾動24小時額度已達 {self.usage()[0]}/{self.daily_limit} 次，可用 /ai action:quota（維運者） 查看。'
         return None
 
     def status(self):
@@ -147,7 +147,7 @@ class DeepSeekFallback:
         if request_mode in budgets:
             limit,window=budgets[request_mode]
             if self.store.request_usage(self.clock(),request_mode,window)[0]>=limit:
-                raise KeyPoolUnavailable('主動接話額度已用完，已停止 DeepSeek 備援；可用 /geminiquota 查看。')
+                raise KeyPoolUnavailable('主動接話額度已用完，已停止 DeepSeek 備援；可用 /ai action:quota（維運者） 查看。')
         try:payload=self.payload(prepared)
         except ValueError:
             raise KeyPoolUnavailable('這次圖片或訊息格式無法送到 DeepSeek，請重新貼圖後再試。') from None

@@ -353,6 +353,7 @@ class WakeCogTests(unittest.IsolatedAsyncioTestCase):
         interaction.followup.send.assert_awaited_once()
 
     async def test_other_member_cannot_stop_or_export_session(self):
+        self.bot.is_owner = AsyncMock(return_value=False)
         await self.cog.start_session(self.member)
         self.channel.permissions_for.return_value = NS(manage_channels=False)
         other = Mock(spec=discord.Member)

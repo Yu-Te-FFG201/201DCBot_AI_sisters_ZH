@@ -16,7 +16,40 @@ from bot.utils.receiving_voice_client import CaptionVoiceClient
 LOG = logging.getLogger(__name__)
 
 
+class CaptionConsent(discord.ui.View):
+    def __init__(self, targets):
+        super().__init__(timeout=60)
+        self.pending = set(targets)
+        self.approved = False
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id in self.pending:
+            return True
+        await interaction.response.send_message("只有尚未回覆的指定成員可操作。", ephemeral=True)
+        return False
+
+    @discord.ui.button(label="同意語音字幕", style=discord.ButtonStyle.success)
+    async def accept(self, interaction, button):
+        if self.is_finished() or interaction.user.id not in self.pending:
+            await interaction.response.send_message("這次請求已結束或已回覆。", ephemeral=True)
+            return
+        self.pending.remove(interaction.user.id)
+        if not self.pending:
+            self.approved = True
+            self.stop()
+        await interaction.response.send_message("已同意本次字幕工作。", ephemeral=True)
+
+    @discord.ui.button(label="拒絕", style=discord.ButtonStyle.danger)
+    async def decline(self, interaction, button):
+        if self.is_finished() or interaction.user.id not in self.pending:
+            await interaction.response.send_message("這次請求已結束或已回覆。", ephemeral=True)
+            return
+        self.stop()
+        await interaction.response.send_message("已拒絕本次字幕工作。", ephemeral=True)
+
+
 class SpeechCaptions(commands.Cog):
+
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         self.pipeline = CaptionPipeline(bot.settings)
@@ -24,6 +57,7 @@ class SpeechCaptions(commands.Cog):
         self.locks: dict[int, asyncio.Lock] = {}
         self.watch_task: asyncio.Task | None = None
         self.starting_receivers: set[int] = set()
+        self.pending_consent: set[int] = set()
 
     async def ensure_receiver(self, guild, client, *, restart=False):
         sink = self.sinks.get(guild.id)
@@ -75,7 +109,12 @@ class SpeechCaptions(commands.Cog):
     def url(self, session: CaptionSession | CaptionGroup) -> str:
         return f"{self.bot.settings.web_public_url.rstrip('/')}/captions/{session.id}"
 
-    async def begin(self, guild, target, owner_id: int, language: str) -> CaptionSession:
+    @staticmethod
+    def requester_present(requester, expected_channel, actual):
+        return requester is None or (expected_channel == actual
+            and requester.voice is not None and requester.voice.channel == actual)
+
+    async def begin(self, guild, target, owner_id: int, language: str, *, requester=None, expected_channel=None) -> CaptionSession:
         if language not in {"zh", "en", "ja", "auto"}:
             raise RuntimeError("辨識語言只能選擇中文、英文、日文或自動偵測。")
         if target.bot or not target.voice or not target.voice.channel:
@@ -83,24 +122,30 @@ class SpeechCaptions(commands.Cog):
         channel = target.voice.channel
         if not isinstance(channel, discord.VoiceChannel):
             raise RuntimeError("目前只支援一般語音頻道。")
+        if not self.requester_present(requester, expected_channel, channel):
+            raise RuntimeError("發起者已離開原語音頻道。")
         await self.pipeline.check_health()
         async with self.locks.setdefault(guild.id, asyncio.Lock()):
+            if not self.requester_present(requester, expected_channel, channel):
+                raise RuntimeError("發起者已離開原語音頻道。")
             existing = next((s for s in self.active_sessions(guild.id) if s.target_id == target.id), None)
             if existing:
                 if owner_id not in {existing.owner_id, existing.target_id}:
-                    return existing
+                    raise RuntimeError("此成員已有字幕工作，請先由本人或發起者停止。")
             if not existing and len(self.active_sessions(guild.id)) >= 4:
                 raise RuntimeError("同一伺服器最多同時為 4 位使用者提供字幕。")
             if not existing and sum(s.active for s in self.pipeline.sessions.values()) >= 16:
                 raise RuntimeError("目前字幕工作已滿，請先結束其他工作。")
-            client = await ensure_voice_channel(self.bot, channel)
+            client = await ensure_voice_channel(self.bot, channel, allow_move=False)
             if not isinstance(client, CaptionVoiceClient):
                 raise RuntimeError("目前語音連線不支援收音，請重新啟動語音機器人。")
-            if target.voice is None or target.voice.channel != channel:
+            if (target.voice is None or target.voice.channel != channel
+                    or not self.requester_present(requester, expected_channel, channel)):
                 raise RuntimeError("指定使用者已離開語音頻道，請重新選擇。")
             self.pipeline.prune()
             sink = await self.ensure_receiver(guild, client, restart=bool(existing))
-            if target.voice is None or target.voice.channel != channel:
+            if (target.voice is None or target.voice.channel != channel
+                    or not self.requester_present(requester, expected_channel, channel)):
                 if not self.active_sessions(guild.id):
                     self.sinks.pop(guild.id, None)
                     client.stop_listening()
@@ -119,7 +164,7 @@ class SpeechCaptions(commands.Cog):
                 tts.cancel_idle_disconnect(guild)
             return session
 
-    async def begin_group(self, guild, targets, owner_id: int, language: str) -> CaptionGroup:
+    async def begin_group(self, guild, targets, owner_id: int, language: str, *, requester=None, expected_channel=None) -> CaptionGroup:
         if language not in {"zh", "en", "ja", "auto"}:
             raise RuntimeError("辨識語言只能選擇中文、英文、日文或自動偵測。")
         if not 1 <= len(targets) <= 4 or len({m.id for m in targets}) != len(targets):
@@ -129,8 +174,12 @@ class SpeechCaptions(commands.Cog):
         channel = targets[0].voice.channel
         if not isinstance(channel, discord.VoiceChannel) or any(m.guild.id != guild.id or m.voice.channel != channel for m in targets):
             raise RuntimeError("所有指定使用者必須在同一個一般語音頻道。")
+        if not self.requester_present(requester, expected_channel, channel):
+            raise RuntimeError("發起者已離開原語音頻道。")
         await self.pipeline.check_health()
         async with self.locks.setdefault(guild.id, asyncio.Lock()):
+            if not self.requester_present(requester, expected_channel, channel):
+                raise RuntimeError("發起者已離開原語音頻道。")
             target_ids = {m.id for m in targets}
             existing = next((g for g in self.pipeline.groups.values()
                              if g.guild_id == guild.id and g.owner_id == owner_id and not g.stopped_at
@@ -138,18 +187,20 @@ class SpeechCaptions(commands.Cog):
                              and {self.pipeline.sessions[sid].target_id for sid in g.session_ids} == target_ids), None)
             if not existing:
                 if any(s.target_id in target_ids for s in self.active_sessions(guild.id)):
-                    raise RuntimeError("有人已有字幕工作，請先用 /transstop 或 /transgroupstop 結束原工作，再建立群組。")
+                    raise RuntimeError("有人已有字幕工作，請先用 /caption action:stop 或 /caption action:groupstop 結束原工作，再建立群組。")
                 if len(self.active_sessions(guild.id)) + len(targets) > 4:
                     raise RuntimeError("同一伺服器最多同時辨識 4 人，請先結束其他字幕工作。")
                 if sum(s.active for s in self.pipeline.sessions.values()) + len(targets) > 16:
                     raise RuntimeError("目前字幕工作已滿，請先結束其他工作。")
-            client = await ensure_voice_channel(self.bot, channel)
+            client = await ensure_voice_channel(self.bot, channel, allow_move=False)
             if not isinstance(client, CaptionVoiceClient):
                 raise RuntimeError("目前語音連線不支援收音，請重新啟動語音機器人。")
-            if any(not m.voice or m.voice.channel != channel for m in targets):
+            if (any(not m.voice or m.voice.channel != channel for m in targets)
+                    or not self.requester_present(requester, expected_channel, channel)):
                 raise RuntimeError("有人已離開語音頻道，請重新選擇。")
             sink = await self.ensure_receiver(guild, client, restart=bool(existing))
-            if any(not m.voice or m.voice.channel != channel for m in targets):
+            if (any(not m.voice or m.voice.channel != channel for m in targets)
+                    or not self.requester_present(requester, expected_channel, channel)):
                 if not self.active_sessions(guild.id):
                     self.sinks.pop(guild.id, None)
                     client.stop_listening()
@@ -249,18 +300,85 @@ class SpeechCaptions(commands.Cog):
             if member.id in {session.target_id, self.bot.user.id} and (not after.channel or after.channel.id != session.channel_id):
                 await self.stop_session(session, "使用者或機器人已離開指定語音頻道。")
 
-    @app_commands.command(name="transnow", description="為指定使用者開啟語音字幕，並提供即時字幕與翻譯網頁。")
-    @app_commands.guild_only()
-    @app_commands.describe(user="要辨識語音的使用者。", language="說話使用的語言，預設自動偵測。")
-    @app_commands.choices(language=[
-        app_commands.Choice(name="自動偵測", value="auto"),
-        app_commands.Choice(name="中文", value="zh"),
-        app_commands.Choice(name="英文", value="en"),
-        app_commands.Choice(name="日文", value="ja"),
-    ])
-    async def transnow(self, interaction: discord.Interaction, user: discord.Member, language: str = "auto"):
-        await interaction.response.defer(thinking=True)
+    async def consent(self, interaction, targets, channel):
         caller = interaction.user
+        others = {member.id for member in targets if member.id != caller.id}
+        if not others:
+            return True
+        guild_id = interaction.guild_id
+        if guild_id in self.pending_consent:
+            await interaction.followup.send("已有字幕同意請求，請稍後再試。", ephemeral=True)
+            return False
+        self.pending_consent.add(guild_id)
+        view = CaptionConsent(others)
+        message = None
+        try:
+            mentions = " ".join(f"<@{ident}>" for ident in sorted(others))
+            message = await channel.send(
+                f"{mentions}，{caller.mention} 想開啟即時字幕及翻譯網頁。"
+                "同意後語音將被辨識，發起者可取得字幕連結。可隨時使用 /caption action:stop 結束自己的字幕。"
+                "請在 60 秒內選擇。",
+                view=view, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False))
+            await view.wait()
+            approved = view.approved and all(
+                member.voice and member.voice.channel == channel for member in [caller, *targets])
+            if not approved:
+                await interaction.followup.send("字幕已取消（拒絕、逾時或成員離開頻道）。", ephemeral=True)
+            return approved
+        except discord.HTTPException:
+            await interaction.followup.send("無法在語音聊天室發送同意請求。", ephemeral=True)
+            return False
+        finally:
+            view.stop()
+            self.pending_consent.discard(guild_id)
+            if message:
+                with contextlib.suppress(discord.HTTPException):
+                    await message.delete()
+
+    @app_commands.command(name="caption", description="開啟或停止即時語音字幕與翻譯網頁。")
+    @app_commands.guild_only()
+    @app_commands.describe(
+        action="選擇字幕功能。", user="指定成員；群組的第一位成員。",
+        user2="群組第二位成員。", user3="群組第三位成員。", user4="群組第四位成員。",
+        language="辨識語言，預設自動偵測。")
+    @app_commands.choices(
+        action=[
+            app_commands.Choice(name="開啟個人字幕", value="start"),
+            app_commands.Choice(name="停止個人字幕", value="stop"),
+            app_commands.Choice(name="開啟群組字幕（最多四人）", value="group"),
+            app_commands.Choice(name="停止群組字幕", value="groupstop"),
+        ],
+        language=[
+            app_commands.Choice(name="自動偵測", value="auto"),
+            app_commands.Choice(name="中文", value="zh"),
+            app_commands.Choice(name="英文", value="en"),
+            app_commands.Choice(name="日文", value="ja"),
+        ])
+    async def caption_command(
+        self, interaction: discord.Interaction, action: str, user: discord.Member | None = None,
+        user2: discord.Member | None = None, user3: discord.Member | None = None,
+        user4: discord.Member | None = None, language: str = "auto",
+    ):
+        if action == "group":
+            if user is None:
+                await interaction.response.send_message("請用 user 指定群組的第一位成員。", ephemeral=True)
+                return
+            await self.transgroup(interaction, user, user2, user3, user4, language)
+        elif any(member is not None for member in (user2, user3, user4)):
+            await interaction.response.send_message("指定多位成員請使用 action:group。", ephemeral=True)
+        elif action == "start":
+            await self.transnow(interaction, user, language)
+        elif action == "stop":
+            await self.transstop(interaction, user)
+        elif action == "groupstop":
+            await self.transgroupstop(interaction)
+        else:
+            await interaction.response.send_message("請從 action 選單選擇有效功能。", ephemeral=True)
+
+    async def transnow(self, interaction: discord.Interaction, user: discord.Member | None = None, language: str = "auto"):
+        await interaction.response.defer(thinking=True, ephemeral=True)
+        caller = interaction.user
+        user = user or caller
         if (not isinstance(caller, discord.Member) or not user.voice or not user.voice.channel
                 or not caller.voice or caller.voice.channel != user.voice.channel):
             await interaction.followup.send("請先加入指定使用者所在的語音頻道，再啟用字幕。", ephemeral=True)
@@ -268,21 +386,24 @@ class SpeechCaptions(commands.Cog):
         if not self.bot.settings.web_tts_enabled:
             await interaction.followup.send("字幕網頁尚未啟用，請先開啟網頁服務。", ephemeral=True)
             return
+        if user.bot:
+            await interaction.followup.send("無法辨識機器人。", ephemeral=True)
+            return
+        channel = caller.voice.channel
+        if not await self.consent(interaction, [user], channel):
+            return
         try:
-            session = await self.begin(interaction.guild, user, caller.id, language)
+            session = await self.begin(interaction.guild, user, caller.id, language, requester=caller, expected_channel=channel)
         except (RuntimeError, discord.DiscordException) as exc:
             await interaction.followup.send(str(exc)[:1800], ephemeral=True)
             return
         label = discord.utils.escape_markdown(discord.utils.escape_mentions(session.target_name))
         await interaction.followup.send(
             f"已開啟 **{label}** 的語音字幕。\n字幕與翻譯網頁：{self.url(session)}\n"
-            "結束：`/transstop` 或 `/transstop user:<使用者>`",
-            allowed_mentions=discord.AllowedMentions.none(),
+            "結束：`/caption action:stop` 或 `/caption action:stop user:<使用者>`",
+            allowed_mentions=discord.AllowedMentions.none(), ephemeral=True,
         )
 
-    @app_commands.command(name="transstop", description="結束指定使用者的語音字幕；留空則結束你啟用或自己的字幕。")
-    @app_commands.guild_only()
-    @app_commands.describe(user="要結束字幕的使用者；可留空。")
     async def transstop(self, interaction: discord.Interaction, user: discord.Member | None = None):
         caller = interaction.user
         sessions = self.active_sessions(interaction.guild_id)
@@ -298,21 +419,10 @@ class SpeechCaptions(commands.Cog):
             await self.stop_session(session)
         await interaction.response.send_message(f"已結束 {len(sessions)} 個語音字幕工作。" if sessions else "目前沒有符合的語音字幕工作。", ephemeral=True)
 
-    @app_commands.command(name="transgroup", description="為最多四位使用者開啟共用的即時字幕與翻譯網頁。")
-    @app_commands.guild_only()
-    @app_commands.describe(user1="第一位使用者，必填。", user2="第二位使用者，可留空。",
-                           user3="第三位使用者，可留空。", user4="第四位使用者，可留空。",
-                           language="所有成員的辨識語言，預設自動偵測。")
-    @app_commands.choices(language=[
-        app_commands.Choice(name="自動偵測", value="auto"),
-        app_commands.Choice(name="中文", value="zh"),
-        app_commands.Choice(name="英文", value="en"),
-        app_commands.Choice(name="日文", value="ja"),
-    ])
     async def transgroup(self, interaction: discord.Interaction, user1: discord.Member,
                          user2: discord.Member | None = None, user3: discord.Member | None = None,
                          user4: discord.Member | None = None, language: str = "auto"):
-        await interaction.response.defer(thinking=True)
+        await interaction.response.defer(thinking=True, ephemeral=True)
         targets = [m for m in (user1, user2, user3, user4) if m is not None]
         caller = interaction.user
         if not isinstance(caller, discord.Member) or not caller.voice or not caller.voice.channel or any(
@@ -323,20 +433,24 @@ class SpeechCaptions(commands.Cog):
         if not self.bot.settings.web_tts_enabled:
             await interaction.followup.send("字幕網頁尚未啟用，請先開啟網頁服務。", ephemeral=True)
             return
+        if any(m.bot for m in targets) or len({m.id for m in targets}) != len(targets):
+            await interaction.followup.send("請指定不重複的人類成員。", ephemeral=True)
+            return
+        channel = caller.voice.channel
+        if not await self.consent(interaction, targets, channel):
+            return
         try:
-            group = await self.begin_group(interaction.guild, targets, caller.id, language)
+            group = await self.begin_group(interaction.guild, targets, caller.id, language, requester=caller, expected_channel=channel)
         except (RuntimeError, discord.DiscordException) as exc:
             await interaction.followup.send(str(exc)[:1800], ephemeral=True)
             return
         names = "、".join(discord.utils.escape_markdown(discord.utils.escape_mentions(m.display_name)) for m in targets)
         await interaction.followup.send(
             f"已開啟 {len(targets)} 人群組字幕：**{names}**\n共用字幕與翻譯網頁：{self.url(group)}\n"
-            "關閉整組：`/transgroupstop`；個別成員離開語音頻道時，只結束該人的辨識。",
-            allowed_mentions=discord.AllowedMentions.none(),
+            "關閉整組：`/caption action:groupstop`；個別成員離開語音頻道時，只結束該人的辨識。",
+            allowed_mentions=discord.AllowedMentions.none(), ephemeral=True,
         )
 
-    @app_commands.command(name="transgroupstop", description="結束你啟用的群組字幕；管理員可結束本伺服器的所有群組。")
-    @app_commands.guild_only()
     async def transgroupstop(self, interaction: discord.Interaction):
         caller = interaction.user
         can_manage = isinstance(caller, discord.Member) and caller.guild_permissions.manage_guild

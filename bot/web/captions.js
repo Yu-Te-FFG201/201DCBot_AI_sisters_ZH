@@ -83,7 +83,14 @@ async function poll() {
   } catch (error) {
     el("connection").textContent = "連線中斷"; el("connection").classList.add("offline");
     el("error").hidden = false; el("error").textContent = error.message;
-    if (error.status === 404) { el("state").textContent = "字幕已過期"; return; }
+    if (error.status === 404 || error.status === 410) {
+      el("state").textContent = "字幕已結束或過期";
+      for (const node of nodes.values()) node.remove();
+      nodes.clear();
+      snapshot = null;
+      el("copy").disabled = true;
+      return;
+    }
   }
   timer = setTimeout(poll, document.hidden ? 5000 : 1000);
 }

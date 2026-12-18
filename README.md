@@ -18,7 +18,7 @@
 在 Ubuntu 22.04 x86-64（glibc 2.35）建置及驗證。Alpine、ARM 與較舊的發行版不在本二進位包的支援範圍。保留 `DC-Sounder` 旁的 `_internal/` 和 `media-tools/`。v0.1.3 起內附 FFmpeg 與 Opus，不必另外安裝。
 
 ```bash
-tar -xzf DC-Sounder-0.1.11-linux-x86_64.tar.gz
+tar -xzf DC-Sounder-0.1.12-linux-x86_64.tar.gz
 cd DC-Sounder
 ./DC-Sounder
 ```
@@ -74,9 +74,11 @@ test -e .env || install -m 600 .env.example .env
 
 Linux 原始碼常駐模式改用本機 `.env` 的 `OPENAI_API_KEY`、`GEMINI_API_KEYS` 或 `DEEPSEEK_API_KEY`。使用 `CHAT_PROVIDER=auto` 時，依序優先用 OpenAI、Gemini、DeepSeek，跳過未設定的服務。DeepSeek 可單獨使用，沿用原有額度限制。Linux 常駐模式啟用 U2501 聊天須設 `U2501_AI_ENABLED=true`。
 
-用 `/chatmodel mode:openai`、`mode:gemini` 或 `mode:deepseek` 為所選 Bot 和頻道指定模型，`mode:auto` 恢復預設。切換需要「管理頻道」權限，不更換性格設定或本機記憶庫。
+用 `/ai action:model_openai`、`action:model_gemini` 或 `action:model_deepseek` 為所選 Bot 和頻道指定模型，`action:model_auto` 恢復預設。切換需要「管理頻道」權限，不更換性格設定或本機記憶庫。
 
 直接叫 Bot 時使用 Discord 帳號名稱、全域顯示名稱、當前伺服器暱稱，或直接 @ 提及。兩台 Bot 同名時請用 @ 指定對象。只有保留預設稱呼的 Bot 才支援原本的「401／2501」簡稱。記憶檢查室同步顯示 Discord 名稱，但改名不會建立新資料庫。
+
+v0.1.12：Discord 指令改用單一主指令與 action 選單，完整啟用雙 Bot 功能時共有 18 個不重複的公開 Slash 指令，無原生子指令。精簡 AI 管理、記憶、自動朗讀、即時字幕與個人資料，保留原功能。改用 `/ai`、`/memory`、`/tauto`、`/caption`、`/profile`；`/help` 依使用權限顯示。指定他人字幕需本人同意，字幕連結私人傳送且工作結束後失效。播放控制須同語音頻道；模型用量與語意診斷限 Bot 維運者。批量清除支援分鐘範圍，大量刪除須明確確認。
 
 v0.1.11：AI 回覆預設不朗讀，右鍵／長按回覆並從「應用程式」選擇靜音、恢復放送或不是和你講話。音樂只在最新面板保留按鈕，播放清單結束後 60 秒清除本次面板。兩台 Bot 具備獨立的長版性格及情緒狀態；記憶檢查室可查看目前愉悅度、喚起度與時間軌跡。既有個人記憶與自訂角色提示詞維持不變。
 
@@ -108,7 +110,7 @@ v0.1.11：AI 回覆預設不朗讀，右鍵／長按回覆並從「應用程式�
 
 在 Bot 回覆上按「不是和你講話!」可刪除該則回覆，並暫停此頻道的主動接話五分鐘。Bot 仍保留回饋紀錄；使用明確指令的回覆照常。
 
-可在 Discord 訊息中明確叫 Bot 並說「學姐就是 @成員」來綁定稱呼。Bot 核對 Discord 使用者 ID 並讀回寫入的共用記憶後才確認。可用指令 `/chatmemory action:people` 檢視來源與綁定。
+可在 Discord 訊息中明確叫 Bot 並說「學姐就是 @成員」來綁定稱呼。Bot 核對 Discord 使用者 ID 並讀回寫入的共用記憶後才確認。可用指令 `/memory action:people` 檢視來源與綁定。
 
 ## 更新與資料
 
@@ -126,6 +128,6 @@ Bot 日誌寫入資料目錄內的 `logs/bot.log`（UTF-8）。第一次使用 U
 
 ## Taiwan Guoyu spoken-spelling experiment
 
-`/t` and `/tauto` now offer `accent`: choose the experimental Taiwan Guoyu option to convert text into exaggerated near-homophone spellings while keeping your selected TTS voice and engine. Omit `accent` for original-text reading.
+`/t` and `/tauto action:start` now offer `accent`: choose the experimental Taiwan Guoyu option to convert text into exaggerated near-homophone spellings while keeping your selected TTS voice and engine. Omit `accent` for original-text reading.
 
-For `/tauto`, the selected accent applies to subsequent messages for that user until the subscription is changed or stopped. See [usage, rules, and research](docs/taiwan-guoyu-experiment.md). Install the updated requirements before restarting.
+For `/tauto action:start`, the selected accent applies to subsequent messages for that user until the subscription is changed or stopped. See [usage, rules, and research](docs/taiwan-guoyu-experiment.md). Install the updated requirements before restarting.

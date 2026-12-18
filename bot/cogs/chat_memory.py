@@ -131,7 +131,7 @@ class MemoryCommands:
         total = max(1, len(pages))
         if page > total:
             await interaction.response.send_message(
-                f"這段對話目前有 {total} 頁，請用 `/chatmemory action:recent page:{total}` 查看最後一頁。", ephemeral=True,
+                f"這段對話目前有 {total} 頁，請用 `/memory action:recent page:{total}` 查看最後一頁。", ephemeral=True,
             )
             return
         remaining = max(0, ceil(expires_at - now))
@@ -151,7 +151,7 @@ class MemoryCommands:
             for anchor_id, _, expiry, _, origin, _ in visible_rows
         ]
         embed.add_field(name="最近保存的接話點", value="\n".join(links), inline=False)
-        embed.set_footer(text=f"第 {page} / {total} 頁 · 用 /chatmemory action:recent page:頁碼 翻頁 · 資料來自 SQLite")
+        embed.set_footer(text=f"第 {page} / {total} 頁 · 用 /memory action:recent page:頁碼 翻頁 · 資料來自 SQLite")
         await interaction.response.send_message(embed=embed, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
 
@@ -165,10 +165,11 @@ class MemoryCommands:
             event = None
         if action == "forget":
             if event is None:
-                result = "請提供你可查看的伺服器事件編號，可用 `/chatmemory action:events` 查詢。"
-            elif not interaction.permissions.manage_guild and not all(
-                interaction.guild.get_channel_or_thread(source).permissions_for(interaction.user).manage_channels
-                for source in self.chat.events.source_channels(guild_id, event.id)
+                result = "請提供你可查看的伺服器事件編號，可用 `/memory action:events` 查詢。"
+            elif not interaction.permissions.manage_guild and not (
+                (sources := tuple(self.chat.events.source_channels(guild_id, event.id))) and all(
+                    (channel := interaction.guild.get_channel_or_thread(source)) is not None
+                    and channel.permissions_for(interaction.user).manage_channels for source in sources)
             ):
                 result = "移除共享事件需要管理伺服器，或具有各來源頻道的「管理頻道」權限。"
             elif self.chat.events.forget(guild_id, channel_id, event.id):
@@ -180,7 +181,7 @@ class MemoryCommands:
         if action == "episode":
             if event is None:
                 await interaction.response.send_message(
-                    "請提供你可查看的伺服器事件編號，可用 `/chatmemory action:events` 查詢。", ephemeral=True,
+                    "請提供你可查看的伺服器事件編號，可用 `/memory action:events` 查詢。", ephemeral=True,
                 )
                 return
             lines = [
@@ -285,7 +286,7 @@ class MemoryCommands:
                     origin=f" · 歷史整理／{rounds} 輪支持 [來源](https://discord.com/channels/{scope[0]}/{source['channel_id']}/{source['message_id']})"
                 lines.append(f"{index}. 【{marker}】{entry.fact}\n　{entry.reason}{expiry}{origin}")
             result = "\n".join(lines) if lines else "目前沒有已儲存的長期記憶。"
-            result += '\n共同經歷可用 `/chatmemory action:experiences` 查看（依來源權限顯示）。'
+            result += '\n共同經歷可用 `/memory action:experiences` 查看（依來源權限顯示）。'
             if len(result) > 1900:
                 await interaction.response.send_message(
                     embed=discord.Embed(description=result[:4096]), ephemeral=True,

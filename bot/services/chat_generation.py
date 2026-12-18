@@ -94,9 +94,9 @@ class ChatGeneration:
             status = exc.response.status_code
             self.logger.warning("Gemini generation failed with HTTP %s", status)
             if status == 429:
-                return "Gemini 目前已達用量限制，已嘗試本輪可用的備援金鑰；受限的專案已冷卻。可用 /geminiquota 查看。", None
+                return "Gemini 目前已達用量限制，已嘗試本輪可用的備援金鑰；受限的專案已冷卻。可用 /ai action:quota（維運者） 查看。", None
             if status in {401,403}:
-                return "本輪可用的 Gemini 備援金鑰已嘗試，仍遇到金鑰或權限問題；請用 /geminiquota 查看狀態。", None
+                return "本輪可用的 Gemini 備援金鑰已嘗試，仍遇到金鑰或權限問題；請用 /ai action:quota（維運者） 查看狀態。", None
             if status >= 500:
                 return "Gemini 服務暫時異常，本輪可用的備援金鑰已嘗試，請稍後再試。", None
             return f'Gemini API 回傳錯誤（HTTP {status}），這次未能取得回答。', None
