@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock, Mock, patch
 import discord
 
 from bot.services.channel_silence import ChannelSilence
-from bot.services.chat_silence import RejectConversationButton
 from bot.services.chat_speech import ChatSpeechView
 from bot.services.idle_twin_discussions import IdleTwinDiscussions
 from bot.services.participation_window import ParticipationWindow
@@ -39,11 +38,12 @@ class SilentNotificationTests(unittest.IsolatedAsyncioTestCase):
             await IdleTwinDiscussions(controller).run(i401, channel, NS(), {}, (100,), lambda: True, {10})
 
         self.assertEqual(channel.send.await_count, 2)
-        for chat, call in zip((i401, u2501), channel.send.await_args_list):
+        for ident, chat, call in zip((101, 102), (i401, u2501), channel.send.await_args_list):
             chat.start_speech.assert_not_called()
             chat.speech_view.assert_not_called()
             self.assertTrue(call.kwargs['silent'])
-            self.assertEqual([type(item) for item in call.kwargs['view'].children], [RejectConversationButton])
+            self.assertIsNone(call.kwargs['view'])
+            self.assertIsNotNone(chat.bot.channel_silence.offered(ident))
 
     def test_live_and_reconstructed_windows_ignore_silent_notifications(self):
         def message(ident, *, bot=False, silent=False):

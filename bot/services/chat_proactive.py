@@ -33,6 +33,7 @@ from bot.services.chat_config import (
 from bot.services.chat_text import chat_bubbles, voice_watch_occupied
 from bot.services.chat_types import IdleVoiceWatch, VoiceInvite
 from bot.services.chat_silence import responses_allowed, silence_token, send_chat_response
+from bot.services.chat_mood import delivered_mood, apply_speech_style, available_stickers, sticker_options
 from bot.services.delivered_history import delivered_history
 from bot.services.event_memory import EventChange
 from bot.services.food_image_discussions import FoodImageDiscussions
@@ -249,6 +250,9 @@ class ChatProactive:
                 event_request = await self.chat.event_request(
                     guild_id, channel_id, source_id, prompt, can_learn=image is None,
                 )
+                event_request.mood_source_text = message.content
+                if image is None:
+                    event_request.mood_stickers = available_stickers(message.guild)
                 event_request.visual_refs = visual_refs
                 event_request.persona_user_id = message.author.id
                 if image is None:
@@ -347,6 +351,7 @@ class ChatProactive:
                 view = self.chat.speech_view(message.author) if invite else None
                 if voice_watch and message.guild.voice_client and message.guild.voice_client.channel == message.channel:
                     view = self.chat.speech_view(message.author)
+                apply_speech_style(view, event_request)
                 if not active_valid():
                     control('inactive')
                     return
@@ -357,7 +362,8 @@ class ChatProactive:
                             'profile': self.chat.watch_profile(channel_id)}
                 reply = await send_chat_response(self.chat, message.reply, first, channel=message.channel,
                     source_message_id=source_id, trigger_kind='proactive', context_snapshot=feedback,
-                    allowed_mentions=discord.AllowedMentions.none(), view=view)
+                    allowed_mentions=discord.AllowedMentions.none(), view=view,
+                    **sticker_options(event_request, message.guild))
                 outcome = "replied"
                 reply_id = reply.id
                 if not active_valid():
@@ -368,6 +374,7 @@ class ChatProactive:
                     outcome = 'skipped'
                     reply_id = None
                     return
+                delivered_mood(self.chat, event_request, reply.id)
                 self.chat.remember_reply(reply.id, *session, delivered_history(history,first), guild_id=guild_id)
 
                 def can_send_tail() -> bool:

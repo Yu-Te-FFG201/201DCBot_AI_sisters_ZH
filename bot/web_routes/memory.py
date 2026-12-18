@@ -31,6 +31,37 @@ class MemoryRoutes:
                            'role': '語音服務' if key == 'i401' else '音樂與管理'})
         return dict(bot=next(item for item in labels if item['key'] == role), bots=labels)
 
+    async def mood(self, request):
+        try:
+            role = request.query.get('bot', 'i401')
+            if role not in self.inspector.sources or role not in IDENTITIES:
+                raise ValueError('未知機器人')
+            bot, database = self.inspector.sources[role]
+            guild = request.query.get('guild', '')
+            if guild and (not guild.isdecimal() or not 0 < int(guild) < 2**63):
+                raise ValueError('伺服器 ID 必須是有效數字')
+            hours = int(request.query.get('hours', '24'))
+            if hours not in {1,6,24,168,720}:
+                raise ValueError('未知歷史時間範圍')
+            names = {str(g.id):g.name for g in getattr(bot,'guilds',[])}
+            result = await run_blocking(
+                'inspection', self.inspector.inspection.read_mood, role, int(guild) if guild else None,
+                hours, [int(value) for value in names], database=database,
+            )
+            result['bot'] = self.bot_labels(role, result['guild_id'])['bot']
+            result['guild_names'] = names
+            selected = next((g for g in getattr(bot,'guilds',[]) if str(g.id)==result['guild_id']),None)
+            result['channel_names'] = {
+                str(channel.id): channel.name for channel in
+                [*getattr(selected,'channels',[]),*getattr(selected,'threads',[])]
+            }
+            return web.json_response(result, headers={'Cache-Control':'no-store'})
+        except ValueError as exc:
+            return web.json_response({'error':str(exc)}, status=400, headers={'Cache-Control':'no-store'})
+        except (sqlite3.Error, WorkerBusyError, WorkerClosedError):
+            return web.json_response({'error':'暫時無法讀取心情資料。'}, status=503,
+                                     headers={'Cache-Control':'no-store'})
+
     async def data(self, request):
         try:
             role = request.query.get('bot', 'i401')

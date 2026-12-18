@@ -1,0 +1,2 @@
+# Optional CPU-only shadow keyword spotting; no ASR or cloud client.
+sherpa-onnx==1.13.8

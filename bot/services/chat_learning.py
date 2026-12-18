@@ -168,6 +168,9 @@ class ChatLearning:
                 or (request.experience_enabled and not self.chat.experience_sources_still_visible(request))):
             request.memory_updates = request.persona_update = request.relationship_update = None
             request.experience_update = request.tone_update = request.mutations = None
+            request.mood_update = None
+            request.mood_sticker_id = None
+            request.speech_style = 'normal'
             request.persona_learning = False
             request.consolidation_update = None
             return

@@ -27,6 +27,7 @@ from bot.services.reply_reference import referenced_turn
 from bot.services.round_runtime import round_work, timed_call, timed_send
 from bot.services.sticker_catalog import asset_refs
 from bot.services.chat_silence import responses_allowed, send_chat_response, silence_token
+from bot.services.chat_mood import delivered_mood, apply_speech_style, mood_greeting, available_stickers, sticker_options
 
 
 LOGGER = logging.getLogger(__name__)
@@ -225,7 +226,9 @@ class ChatReplies:
                 result = self.chat.remember(message.guild.id, message.author.id, prompt[3:])
                 await timed_send(message.reply,result, allowed_mentions=discord.AllowedMentions.none())
                 return
-            if not addressed and previous is None:
+            music_followup = (self.chat.identity.key == 'u2501' and not addressed and not ambiguous_target and reference is None
+                              and self.chat.music_requests.is_followup(message.author, message.channel, prompt))
+            if not addressed and previous is None and not music_followup:
                 await self.chat.maybe_reply_proactively(message)
                 return
 
@@ -247,11 +250,19 @@ class ChatReplies:
             self.chat.pending.add(session)
             self.chat.server_pending.add(server_session)
             try:
-                if addressed and not ambiguous_target:
-                    music_result = await self.chat.music_requests.execute(message.author, message.channel, message.id, prompt)
+                explicit_music = addressed and (mentioned or alias is not None or replied_401 is not None
+                                                or getattr(route, 'source', None) in {'vocative', 'reference', 'fallback'})
+                if (explicit_music or music_followup) and not ambiguous_target:
+                    music_result = await self.chat.music_requests.execute(
+                        message.author, message.channel, message.id, prompt,
+                        reference_id=getattr(reference, 'message_id', None),
+                        quoted_reply=getattr(replied_401, 'content', None),
+                    )
                     if music_result is not None:
-                        await timed_send(message.reply, music_result, allowed_mentions=no_mentions,
-                                            view=self.chat.speech_view(message.author))
+                        post = await send_chat_response(self.chat, message.reply, music_result.text,
+                            channel=message.channel, source_message_id=message.id, allowed_mentions=no_mentions,
+                            view=self.chat.speech_view(message.author))
+                        self.chat.music_requests.delivered(message.author, message.channel, post, music_result)
                         return
                 if addressed and (mentioned or alias or replied_401 is not None):
                     quote = await resolve_quote_lookup(message, prompt, bot_user)
@@ -281,7 +292,7 @@ class ChatReplies:
                         return
                 if not prompt and not asset_refs(message):
                     if image is None:
-                        greeting = "我在。你想聊什麼？"
+                        greeting = mood_greeting(self.chat, message.guild.id)
                         view = self.chat.speech_view(message.author)
                         reply = await send_chat_response(self.chat, message.reply,greeting,
                             channel=message.channel, source_message_id=message.id,
@@ -312,6 +323,9 @@ class ChatReplies:
                         message.guild.id, channel_id, message.id, prompt,
                         can_learn=image is None,
                     )
+                    event_request.mood_source_text = message.content
+                    if image is None:
+                        event_request.mood_stickers = available_stickers(message.guild)
                     event_request.visual_refs = visual_refs
                     self.chat.enable_sibling_consultation(event_request, message.author, message.channel, image=image)
                     event_request.persona_user_id = message.author.id
@@ -341,13 +355,15 @@ class ChatReplies:
                     await self.chat.apply_watch_profile(message, event_request.requested_profile)
                     return
                 view = self.chat.speech_view(message.author) if history is not None else None
+                apply_speech_style(view, event_request)
                 first, tail = chat_bubbles(answer)
                 reply = await send_chat_response(self.chat, message.reply,first,
                     channel=message.channel, source_message_id=message.id, trigger_kind='chat_reply',
                     context_snapshot={'prompt':prompt[:1000], 'source_author_id':message.author.id,
                         'recipient_target':getattr(route,'target',None),
                         'recipient_source':getattr(route,'source',None)},
-                    allowed_mentions=no_mentions, view=view)
+                    allowed_mentions=no_mentions, view=view,
+                    **(sticker_options(event_request, message.guild) if history is not None else {}))
                 if not can_reply():
                     try:
                         await reply.delete()
@@ -358,6 +374,7 @@ class ChatReplies:
                     self.chat.status_replies.record(reply.id,message.guild.id,channel_id,message.author.id,message.id,answer,
                                                [*input_history,turn])
                 if history is not None:
+                    delivered_mood(self.chat, event_request, reply.id)
                     self.chat.local_judge.record_control(message.guild.id,channel_id,message.id,'sent')
                     self.chat.remember_reply(reply.id, channel_id, message.author.id, delivered_history(history,first), guild_id=message.guild.id)
                     tail_guard = {'can_send': can_reply} if inferred else {}
@@ -417,8 +434,10 @@ class ChatReplies:
                 await interaction.response.defer(thinking=True)
                 music_result = await self.chat.music_requests.execute(interaction.user, interaction.channel, interaction.id, message)
                 if music_result is not None:
-                    await timed_send(interaction.followup.send, music_result, allowed_mentions=discord.AllowedMentions.none(),
-                                                    view=self.chat.speech_view(interaction.user))
+                    post = await send_chat_response(self.chat, interaction.followup.send, music_result.text,
+                        channel=interaction.channel, allowed_mentions=discord.AllowedMentions.none(),
+                        view=self.chat.speech_view(interaction.user), wait=True)
+                    self.chat.music_requests.delivered(interaction.user, interaction.channel, post, music_result)
                     return
                 if fresh:
                     self.chat.reset_chat_history(interaction.guild, interaction.user.id)
@@ -453,6 +472,7 @@ class ChatReplies:
                 first, tail = chat_bubbles(answer)
                 embed = discord.Embed(description=f"**{author} 問**\n{question}\n\n**{self.chat.identity.name}**\n{first}")
                 view = self.chat.speech_view(interaction.user) if history is not None else None
+                apply_speech_style(view, event_request)
                 reply = await send_chat_response(self.chat, interaction.followup.send,
                     channel=interaction.channel, source_message_id=interaction.id, trigger_kind='command',
                     context_snapshot={'prompt':message[:1000], 'source_author_id':interaction.user.id, 'reply_text':first},
@@ -468,6 +488,7 @@ class ChatReplies:
                                                                       user_turn(interaction.user,message)])
                     return
 
+                delivered_mood(self.chat, event_request, reply.id)
                 self.chat.remember_reply(reply.id, *session, delivered_history(history,first), guild_id=interaction.guild_id)
                 self.chat.local_judge.record_control(interaction.guild_id,interaction.channel_id,interaction.id,'sent')
                 second = await self.chat.send_chat_tail(reply, tail)

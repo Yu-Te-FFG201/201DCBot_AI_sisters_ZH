@@ -11,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.application.speech import SpeechApplication
+from bot.application.speech import SpeechApplication, completion_once
 from bot.cogs.music import ensure_voice
 from bot.services.translation_service import TranslationService
 from bot.services.tts_service import HUB_TEXT_LIMIT, TTSService, VoiceProfile, hub_model_for
@@ -21,7 +21,7 @@ from bot.runtime.tasks import BackgroundTasks
 from bot.runtime.workers import run_blocking
 from bot.utils.audio_mixer import MixingAudioSource
 from bot.utils.speech_turns import SpeechActivity, SpeechQueueSource, configured_activity
-from bot.utils.voice_connection import ensure_voice_channel
+from bot.utils.voice_connection import ensure_voice_channel, voice_wake_active
 
 
 CUSTOM_EMOJI_PATTERN = re.compile(r"<a?:[A-Za-z0-9_]+:\d+>")
@@ -85,6 +85,7 @@ class TextToSpeech(commands.Cog):
         return bool(
             (captions and captions.has_active_in_voice_channel(guild_id, voice_channel_id))
             or (gemini and gemini.has_voice_invite(guild_id, voice_channel_id))
+            or voice_wake_active(self.bot, guild_id, voice_channel_id)
         ) or any(
             state.guild_id == guild_id and state.voice_channel_id == voice_channel_id
             for state in self.auto_tts_users.values()
@@ -168,8 +169,13 @@ class TextToSpeech(commands.Cog):
         *,
         cancelled: Event | None = None,
         voice_member: discord.Member | None = None,
-    ) -> None:
-        return await self.application.speak(voice_client, guild, channel, text, voice_profile, model, text_lang, cancelled=cancelled, voice_member=voice_member)
+        on_finished=None,
+        tempo: float = 1.0,
+    ) -> bool:
+        options = {'on_finished': on_finished} if on_finished is not None else {}
+        if tempo != 1.0:
+            options['tempo'] = tempo
+        return await self.application.speak(voice_client, guild, channel, text, voice_profile, model, text_lang, cancelled=cancelled, voice_member=voice_member, **options)
 
     async def _generate_and_play(
         self,
@@ -183,22 +189,34 @@ class TextToSpeech(commands.Cog):
         *,
         cancelled: Event | None = None,
         voice_member: discord.Member | None = None,
-    ) -> None:
-        return await self.application.generate_and_play(voice_client, guild, channel, text, voice_profile, model, text_lang, cancelled=cancelled, voice_member=voice_member)
+        on_finished=None,
+        tempo: float = 1.0,
+    ) -> bool:
+        options = {'on_finished': on_finished} if on_finished is not None else {}
+        if tempo != 1.0:
+            options['tempo'] = tempo
+        return await self.application.generate_and_play(voice_client, guild, channel, text, voice_profile, model, text_lang, cancelled=cancelled, voice_member=voice_member, **options)
 
     async def speak_from_chat(
         self, member: discord.Member, voice_channel: discord.VoiceChannel,
         text_channel: discord.abc.Messageable, text: str, cancelled: Event,
-        *, model: str | None = None,
-    ) -> None:
+        *, model: str | None = None, on_finished=None, tempo: float = 1.0,
+    ) -> bool:
+        finish = completion_once(on_finished)
         if self.background.closing or cancelled.is_set() or not member.voice or member.voice.channel != voice_channel:
-            return
-        voice_client = await ensure_voice_channel(self.bot, voice_channel, allow_move=False)
+            finish()
+            return False
         try:
-            await self._speak(
+            voice_client = await ensure_voice_channel(self.bot, voice_channel, allow_move=False)
+            return await self._speak(
                 voice_client, member.guild, text_channel, text, model=model,
                 cancelled=cancelled, voice_member=member,
+                **({'on_finished': finish} if on_finished is not None else {}),
+                **({'tempo': tempo} if tempo != 1.0 else {}),
             )
+        except BaseException:
+            finish()
+            raise
         finally:
             self.schedule_idle_disconnect(member.guild, text_channel)
 
@@ -225,8 +243,13 @@ class TextToSpeech(commands.Cog):
         delete_after: bool = True,
         *,
         cancelled: Event | None = None,
+        on_finished=None,
+        tempo: float = 1.0,
     ) -> None:
-        return self.application.play_audio(voice_client, guild, channel, audio_path, delete_after, cancelled=cancelled)
+        options = {'on_finished': on_finished} if on_finished is not None else {}
+        if tempo != 1.0:
+            options['tempo'] = tempo
+        return self.application.play_audio(voice_client, guild, channel, audio_path, delete_after, cancelled=cancelled, **options)
 
     @commands.command(name="t", help="將文字轉成語音並播放到你目前所在的語音頻道。")
     async def tts_command(self, ctx: commands.Context, *, text: str) -> None:

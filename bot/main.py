@@ -40,6 +40,7 @@ VOICE_SERVICE_COGS = (
     "bot.cogs.zhuyin_correction",
     "bot.cogs.tts",
     "bot.cogs.captions",
+    "bot.cogs.voice_wake",
     "bot.cogs.translate",
     "bot.cogs.help",
 )
@@ -116,11 +117,16 @@ class SounderBot(commands.Bot):
 
     async def close(self) -> None:
         try:
-            captions = self.get_cog("SpeechCaptions")
-            if captions:
-                await captions.shutdown()
+            wake = self.get_cog("VoiceWake")
+            if wake:
+                await wake.shutdown()
         finally:
-            await super().close()
+            try:
+                captions = self.get_cog("SpeechCaptions")
+                if captions:
+                    await captions.shutdown()
+            finally:
+                await super().close()
 
 
 def build_intents(*, message_content: bool) -> discord.Intents:

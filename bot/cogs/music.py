@@ -12,6 +12,7 @@ from discord.ext import commands
 from yt_dlp.utils import DownloadError
 
 from bot.application.music import MusicApplication
+from bot.services.music_panels import MusicPanels
 from bot.services.ytdlp_audio import AudioInfo, YtdlpAudioResolver
 from bot.utils.audio_mixer import MixingAudioSource
 from bot.utils.voice_connection import ensure_voice_channel
@@ -62,8 +63,14 @@ async def ensure_voice(ctx: commands.Context) -> discord.VoiceClient:
 
 class MusicControls(discord.ui.View):
     def __init__(self, cog: Music) -> None:
-        super().__init__(timeout=300)
+        super().__init__(timeout=None)
         self.cog = cog
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.guild and interaction.message and self.cog.panels.is_latest(interaction.guild.id, interaction.message.id):
+            return True
+        await interaction.response.send_message('請使用最新的音樂控制面板。', ephemeral=True)
+        return False
 
     @discord.ui.button(label="停止", style=discord.ButtonStyle.danger)
     async def stop_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -99,8 +106,10 @@ class Music(commands.Cog):
         self.idle_tasks: dict[int, asyncio.Task[None]] = {}
         self.play_locks: dict[int, asyncio.Lock] = {}
         self.start_retry_tasks: dict[int, asyncio.Task[None]] = {}
+        self.panels = MusicPanels(self)
 
     async def cog_unload(self) -> None:
+        await self.panels.close()
         tasks = set(self.idle_tasks.values()) | set(self.start_retry_tasks.values())
         for task in tasks:
             task.cancel()
@@ -194,7 +203,8 @@ class Music(commands.Cog):
     ) -> dict[str, object]:
         return await self.application.enqueue(guild, channel, query, requested_by)
 
-    async def enqueue_from_chat(self, member, channel, query):
+    @staticmethod
+    def chat_voice_channel(member, channel):
         guild = getattr(member, 'guild', None)
         voice_channel = getattr(getattr(member, 'voice', None), 'channel', None)
         if guild is None or getattr(channel, 'guild', None) is not guild or voice_channel is None:
@@ -205,11 +215,20 @@ class Music(commands.Cog):
         current = guild.voice_client
         if current and current.channel != voice_channel:
             raise RuntimeError('我正在另一個語音頻道，請先加入同一頻道再點歌。')
+        return voice_channel
+
+    async def enqueue_from_chat(self, member, channel, query, *, expected_voice_channel=None):
+        guild = member.guild
+        voice_channel = self.chat_voice_channel(member, channel)
+        if expected_voice_channel is not None and voice_channel != expected_voice_channel:
+            raise RuntimeError('你已離開原本的語音頻道，這次沒有加入歌曲。')
         info = await self.resolver.resolve(query)
         # Searching may take seconds. Do not join a channel the requester left.
         if getattr(getattr(member, 'voice', None), 'channel', None) != voice_channel:
             raise RuntimeError('你已離開原本的語音頻道，這次沒有加入歌曲。')
         voice_client = await ensure_voice_channel(self.bot, voice_channel, allow_move=False)
+        if getattr(getattr(member, 'voice', None), 'channel', None) != voice_channel:
+            raise RuntimeError('你已離開原本的語音頻道，這次沒有加入歌曲。')
         self.cancel_idle_disconnect(guild)
         self.application.append_track(guild, QueuedTrack(info=info, requested_by=member.display_name))
         await self.application.start_if_idle(guild, channel, voice_client)
@@ -254,6 +273,9 @@ class Music(commands.Cog):
     ) -> None:
         if guild is None:
             return
+
+        if not self.queue_count(guild):
+            self.panels.finish(guild)
 
         self.cancel_idle_disconnect(guild)
         self.idle_tasks[guild.id] = self.bot.loop.create_task(
@@ -390,12 +412,11 @@ class Music(commands.Cog):
                 return
 
             repeat_label = "\n\u55ae\u66f2\u5faa\u74b0\uff1a\u958b\u555f" if state.repeat_current else ""
-            await channel.send(
+            await self.panels.show(guild, channel.send, MusicControls(self), content=(
                 f"\u6b63\u5728\u64ad\u653e\uff1a{track.info.title}\n"
                 f"{track.info.webpage_url}\n"
                 f"\u76ee\u524d\u64ad\u653e\u6e05\u55ae\u5171\u6709 {self.queue_count(guild)} \u9996\u3002"
-                f"{repeat_label}",
-                view=MusicControls(self),
+                f"{repeat_label}"),
             )
     @commands.hybrid_command(name="join", description="讓機器人加入你目前所在的語音頻道。")
     async def join(self, ctx: commands.Context) -> None:
@@ -416,12 +437,11 @@ class Music(commands.Cog):
             return
 
         self.application.append_track(ctx.guild, track)
-        await status_message.edit(
+        await self.panels.show(ctx.guild, status_message.edit, MusicControls(self),
             content=(
                 f"已加入播放清單：{info.title}\n"
                 f"目前播放清單共有 {self.queue_count(ctx.guild)} 首。"
             ),
-            view=MusicControls(self),
         )
 
         await self.application.start_if_idle(ctx.guild, ctx.channel, voice_client)
@@ -467,6 +487,7 @@ class Music(commands.Cog):
             state.queue.clear()
             state.current = None
             self.cancel_start_retry(ctx.guild)
+            self.panels.finish(ctx.guild)
 
         voice_client = ctx.guild.voice_client if ctx.guild else None
         if voice_client:

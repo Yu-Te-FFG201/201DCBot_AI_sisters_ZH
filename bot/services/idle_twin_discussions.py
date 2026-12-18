@@ -6,6 +6,7 @@ import discord
 from bot.services.chat_config import VOICE_WATCH_REQUEST,VOICE_WATCH_LIMIT,VOICE_WATCH_COOLDOWN
 from bot.services.source_visibility import can_use_sources
 from bot.services.chat_silence import responses_allowed, silence_token, send_chat_response
+from bot.services.chat_mood import mood_context
 
 class IdleTwinDiscussions:
     def __init__(self, consultations):
@@ -94,6 +95,7 @@ class IdleTwinDiscussions:
                     messages=[{'role':'user','parts':[{'text':json.dumps(dict(
                         context=context,already_said=spoken,speaker=owner.identity.name,
                         listener=speakers[1-index].identity.name,turn=index+1),ensure_ascii=False)}]}]
+                    guidance += mood_context(owner, channel.guild.id)
                     answer=await owner.gemini.generate(messages,request_mode=VOICE_WATCH_REQUEST,context=guidance,
                         provider_mode=owner.gemini.routing.get(channel.guild.id,channel.id))
                     if not permitted():status='interrupted';break

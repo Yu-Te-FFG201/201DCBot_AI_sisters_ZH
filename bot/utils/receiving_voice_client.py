@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 
 import discord
@@ -8,6 +9,8 @@ from discord.ext import voice_recv
 from discord.ext.voice_recv.reader import AudioReader
 from bot.utils.speech_turns import ActivitySink, configured_activity
 from bot.runtime.workers import run_blocking
+
+LOG = logging.getLogger(__name__)
 
 
 class CaptionAudioReader(AudioReader):
@@ -31,9 +34,27 @@ class CaptionVoiceClient(voice_recv.VoiceRecvClient):
         self._next_keepalive = 0
         self.speech_activity = configured_activity()
         self._monitor_lock = asyncio.Lock()
+        self._audio_observers = {}
+
+    def subscribe_audio(self, name, callback):
+        # Copy-on-write: receive callbacks run on the reader's OS thread.
+        self._audio_observers = {**getattr(self, '_audio_observers', {}), name: callback}
+
+    def unsubscribe_audio(self, name):
+        self._audio_observers = {key: value for key, value in getattr(self, '_audio_observers', {}).items()
+                                 if key != name}
+
+    def _dispatch_audio(self, user, data):
+        for name, callback in getattr(self, '_audio_observers', {}).items():
+            try:
+                callback(user, data)
+            except Exception:
+                # A broken observer must not break captions or voice playback.
+                self.unsubscribe_audio(name)
+                LOG.exception('Disabled failed audio observer: %s', name)
 
     async def ensure_speech_monitor(self):
-        if not self.speech_activity.enabled:
+        if not self.speech_activity.enabled and not getattr(self, '_audio_observers', {}):
             return
         async with self._monitor_lock:
             if self.is_listening():
@@ -87,7 +108,9 @@ class CaptionVoiceClient(voice_recv.VoiceRecvClient):
         if self._stopping_readers:
             raise discord.ClientException("Use listen_ready() to wait for receiver cleanup.")
         if not isinstance(sink, ActivitySink):
-            sink = ActivitySink(self.speech_activity, sink)
+            sink = ActivitySink(self.speech_activity, sink, self._dispatch_audio)
+        else:
+            sink.observer = self._dispatch_audio
         self._reader = CaptionAudioReader(sink, self, after=after)
         self._reader.keepalive.counter = self._next_keepalive
         self._reader.start()

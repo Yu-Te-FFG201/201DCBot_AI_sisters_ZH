@@ -28,6 +28,7 @@ from bot.services.source_visibility import can_use_sources
 from bot.services.chat_familiarity import ChatFamiliarity
 from bot.services.chat_relationships import ChatRelationships
 from bot.services.adaptive_persona import AdaptivePersona, TRAITS
+from bot.services.chat_mood import ChatMood
 from bot.services.event_cues import extract_event_cues
 from bot.services.event_memory import Event as ChatEvent
 from bot.services.event_memory import EventChange, EventMemory, rank_events
@@ -45,7 +46,7 @@ from bot.services.gemini_keys import KeyPoolUnavailable, KeySpec, load_key_specs
 from bot.services.chat_watch import ChatWatchScheduler
 from bot.services.local_reply_judge import LocalReplyJudge, is_other_person_call, is_classifier_instruction
 from bot.services.chat_speech import ChatSpeech, ChatSpeechButton, ChatSpeechView
-from bot.services.chat_silence import RejectConversationButton
+from bot.services.chat_silence import RejectConversationButton, message_speech_control, reject_conversation
 from bot.services.chat_context import ChatContext
 from bot.services.chat_learning import ChatLearning
 from bot.services.chat_generation import ChatGeneration
@@ -78,6 +79,8 @@ from bot.services.chat_config import (
     AUTO_MEMORY_UNCERTAIN,
     CHAT_BUBBLE_INSTRUCTION,
     CHAT_BUBBLE_SEPARATOR,
+    CHAT_CALL_PREFIX,
+    CHAT_NAME_MENTION,
     CHAT_IMAGE_HIGH,
     CHAT_IMAGE_MAX_BYTES,
     CHAT_IMAGE_MIME,
@@ -213,6 +216,7 @@ class GeminiChat(commands.Cog):
         self.direct_context = {}
         self.direct_parents = {}
         self.persona = AdaptivePersona(state)
+        self.mood = ChatMood(state, identity=self.identity.key, clock=lambda: time())
         self.familiarity = ChatFamiliarity(state)
         self.relationships = ChatRelationships(state)
         self.tpm_limit = tpm_limit
@@ -236,7 +240,7 @@ class GeminiChat(commands.Cog):
             jitter=lambda *args: uniform(*args),
         )
         self.gemini = GeminiClient(api_key, self.history, self.persona, self.relationships,
-                                   clock=lambda: time(), identity=self.identity)
+                                   clock=lambda: time(), identity=self.identity, mood=self.mood)
         self.personal_memory = PersonalMemory(state, limit=MEMORY_LIMIT)
         self.consolidation = MemoryConsolidation(state,self.personal_memory)
         self.memory_commands = MemoryCommands(self)
@@ -284,6 +288,9 @@ class GeminiChat(commands.Cog):
 
     async def cog_load(self) -> None:
         self.bot.add_dynamic_items(ChatSpeechButton, RejectConversationButton)
+        for name, callback in (('靜音', self.context_mute), ('恢復放送', self.context_play),
+                               ('不是和你講話!', self.context_reject)):
+            self.bot.tree.add_command(app_commands.ContextMenu(name=name, callback=callback))
         self.purge_chat_history()
         self.history_cleanup = asyncio.create_task(self.cleanup_chat_history())
         if SEMANTIC_MODEL_DIR.is_dir():
@@ -300,6 +307,8 @@ class GeminiChat(commands.Cog):
 
     async def cog_unload(self) -> None:
         self.bot.remove_dynamic_items(ChatSpeechButton, RejectConversationButton)
+        for name in ('靜音', '恢復放送', '不是和你講話!'):
+            self.bot.tree.remove_command(name, type=discord.AppCommandType.message)
         if self.history_cleanup:
             self.history_cleanup.cancel()
             await asyncio.gather(self.history_cleanup, return_exceptions=True)
@@ -311,6 +320,18 @@ class GeminiChat(commands.Cog):
         await self.recall.close()
         await self.gemini.close()
         self.state.close()
+
+    @app_commands.guild_only()
+    async def context_mute(self, interaction: discord.Interaction, message: discord.Message):
+        await message_speech_control(interaction, message, 'mute')
+
+    @app_commands.guild_only()
+    async def context_play(self, interaction: discord.Interaction, message: discord.Message):
+        await message_speech_control(interaction, message, 'play')
+
+    @app_commands.guild_only()
+    async def context_reject(self, interaction: discord.Interaction, message: discord.Message):
+        await reject_conversation(interaction, self.identity.key, interaction.channel_id, message=message)
 
     def speech_view(self, member: discord.User | discord.Member) -> ChatSpeechView | None:
         return self.speech.view(member)
@@ -375,6 +396,7 @@ class GeminiChat(commands.Cog):
         self.status_replies.purge()
         self.recall.reconcile()
         self.persona.purge()
+        self.mood.purge()
         self.local_judge.purge()
 
     async def cleanup_chat_history(self) -> None:

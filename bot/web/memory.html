@@ -1,6 +1,43 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DC Sounder · 記憶檢查室</title><link rel="stylesheet" href="/memory.css"><script src="/memory.js" defer></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DC Sounder · 記憶檢查室</title><link rel="stylesheet" href="/memory.css"><script src="/memory.js" defer></script><script src="/memory-mood.js" defer></script></head>
 <body><header><div><small id="role-heading">DC SOUNDER</small><h1>記憶檢查室</h1><p>看看她記住了什麼，以及每段互動留下的變化。</p></div><span class="badge">唯讀 · 不呼叫模型</span></header>
 <main id="workspace"><div class="toolbar"><label>機器人<select id="bot"><option value="i401">語音服務</option><option value="u2501">音樂與管理</option></select></label><label>伺服器<select id="guild"><option value="">全部伺服器</option></select></label><label>使用者<select id="user"><option value="">全部使用者</option></select></label><button id="refresh">重新整理</button></div><p id="updated" class="muted"></p>
+<section id="mood-panel" class="panel mood-panel" aria-labelledby="mood-title">
+  <div class="heading"><h2 id="mood-title">當下心情</h2><span class="badge" id="mood-live">連線中</span></div>
+  <div class="mood-controls">
+    <label>心情所屬伺服器<select id="mood-guild" aria-label="心情所屬伺服器"></select></label>
+    <label>歷史時間範圍<select id="mood-range">
+      <option value="1">最近 1 小時</option><option value="6">最近 6 小時</option>
+      <option value="24" selected>最近 24 小時</option><option value="168">最近 7 天</option><option value="720">最近 30 天</option>
+    </select></label>
+    <p class="muted">各角色獨立 · 同伺服器跨頻道共用 · 每 10 秒同步</p>
+  </div>
+  <p id="mood-error" role="alert" hidden></p>
+  <div id="mood-content" hidden>
+    <div class="mood-current">
+      <div><span class="muted">目前心情</span><strong id="mood-label">平常</strong><span id="mood-last" class="muted"></span></div>
+      <div><span class="muted">愉悅度 V</span><strong id="mood-v" class="mood-valence">+0.00</strong></div>
+      <div><span class="muted">喚起度 A</span><strong id="mood-a" class="mood-arousal">+0.00</strong></div>
+      <div><span class="muted">瞬間情緒</span><strong id="mood-emotion">—</strong><span id="mood-cause" class="muted"></span></div>
+    </div>
+    <div class="mood-charts">
+      <figure>
+        <figcaption>情緒二維模型 <span class="muted">圓點為目前心情</span></figcaption>
+        <svg id="mood-circumplex" viewBox="0 0 360 310" role="img" aria-label="愉悅度與喚起度情緒二維圖"></svg>
+        <div class="mood-legend"><span class="mood-dot"></span> 即時位置 <span class="mood-trail"></span> 近期事件軌跡</div>
+      </figure>
+      <figure>
+        <figcaption>歷史變化 <span class="muted" id="mood-window"></span></figcaption>
+        <svg id="mood-timeline" viewBox="0 0 600 310" role="img" aria-label="愉悅度和喚起度歷史時間圖"></svg>
+        <div class="mood-legend"><span class="mood-key-v"></span> 愉悅度 <span class="mood-key-a"></span> 喚起度</div>
+      </figure>
+    </div>
+    <p id="mood-decay" class="muted"></p>
+    <details class="mood-events" open><summary>近期心情事件 <span id="mood-event-count" class="muted"></span></summary>
+      <div class="scroll"><table><thead><tr><th>時間</th><th>自身感受</th><th>事件原因</th><th>愉悅度</th><th>喚起度</th><th>來源頻道</th></tr></thead>
+        <tbody id="mood-events"></tbody></table></div>
+    </details>
+  </div>
+</section>
 <details class="panel relationship-panel"><summary>相處概況 · 好感度與接觸日誌</summary><p class="muted">熟悉度與好感度分開計算 · 無評分紀錄時為 50</p><div class="scroll"><table><thead><tr><th>使用者</th><th>好感度</th><th>接觸次數（現存紀錄）</th><th>最近接觸</th></tr></thead><tbody id="relationships"></tbody></table></div></details>
 <nav id="breadcrumbs" aria-label="分類路徑"></nav><div class="layout"><aside><h2>資料分類</h2><nav id="catalog" aria-label="資料分類"></nav></aside><div class="content"><section id="browse-panel" class="panel"><div class="heading"><h2 id="browse-title">所有分類</h2><span id="browse-count" class="badge"></span></div><p id="browse-description" class="muted">先選大分類，再點進資料項目查看紀錄。</p><div id="browse-cards" class="category-grid"></div></section><section id="record-panel" class="panel records" hidden><div class="heading"><h2 id="title" tabindex="-1"></h2><span id="count" class="badge"></span></div><form id="search-form"><label class="search-label" for="search">搜尋目前分類</label><div class="search"><input id="search" type="search" placeholder="內容、ID、地點或事件關鍵字"><button>搜尋</button></div></form><p id="filter-note" class="muted"></p><p class="muted">以下顯示資料庫現存紀錄；過期但尚未清理的資料仍可能列出。短期記憶是對話快照，內容可能重複。</p><div id="records"></div><div class="pagination"><button id="prev" class="secondary">上一頁</button><span id="page"></span><button id="next" class="secondary">下一頁</button></div></section></div></div></main><p id="error" role="alert"></p><footer>此頁提供完整管理檢視。兩者資料分開保存於本機，沒有編輯或刪除操作。</footer></body></html>

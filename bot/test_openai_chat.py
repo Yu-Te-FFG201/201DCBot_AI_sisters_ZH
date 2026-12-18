@@ -105,6 +105,17 @@ class OpenAIChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.requests), 1)
         self.assertEqual(await chat.generate([TURN], provider_mode='gemini'), 'Gemini 回覆')
 
+    async def test_music_plan_is_structured_without_persona_or_memory(self):
+        chat, _ = await self.make_client(U2501)
+        proposal = {'action': 'recommend', 'title': 'Hysteria', 'artist': 'Muse'}
+        self.openai_body = completed(json.dumps(proposal))
+        answer = await chat.generate([TURN], context='private history', music_plan='recommend', provider_mode='openai')
+        self.assertEqual(json.loads(answer), proposal)
+        body = json.loads(self.requests[-1].content)
+        self.assertFalse(body['instructions'].startswith(U2501.persona))
+        self.assertNotIn('private history', json.dumps(body))
+        self.assertEqual(set(body['text']['format']['schema']['required']), set(proposal))
+
     async def test_env_default_uses_gemini_and_channel_can_override(self):
         with patch.dict(os.environ, {'CHAT_PROVIDER':'gemini'}):
             chat, _ = await self.make_client()

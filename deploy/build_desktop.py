@@ -1,5 +1,6 @@
 """Build a one-folder application for the current OS."""
 import argparse
+from importlib.util import find_spec
 from pathlib import Path
 import subprocess
 import sys
@@ -16,6 +17,7 @@ def main():
         '--collect-submodules', 'bot.cogs', '--collect-data', 'discord',
         '--collect-data', 'yt_dlp_ejs', '--hidden-import', 'tzdata',
         '--collect-data', 'opencc', '--collect-data', 'pypinyin',
+        *(['--collect-all', 'sherpa_onnx'] if find_spec('sherpa_onnx') else []),
         *(['--exclude-module', 'mutagen'] if args.public else []),
         '--specpath', str(root/'build'/'desktop'), '--workpath', str(root/'build'/'desktop'),
         '--distpath', str(root/'dist'/'desktop'), str(root/'deploy'/'desktop_entry.py'),

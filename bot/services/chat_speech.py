@@ -45,7 +45,7 @@ class ChatSpeechButton(
             return
         muted = self.action == "mute"
         cog.set_speech_muted(self.channel_id, muted)
-        status = "已靜音。30 分鐘沒有操作會自動恢復放送。" if muted else "已恢復放送。"
+        status = "已靜音；一般聊天維持靜音。" if muted else "已恢復放送。"
         await interaction.response.send_message(f"{identity.name} 在 {channel.mention} {status}", ephemeral=True)
 
 
@@ -58,9 +58,9 @@ class ChatSpeechView(discord.ui.View):
         self.requester = requester
         self.voice_channel = voice_channel
         self.model = model
+        self.tempo = 1.0
         self.cancelled = SpeechCancelEvent()
-        self.add_item(ChatSpeechButton(voice_channel.id, "mute", identity_key))
-        self.add_item(ChatSpeechButton(voice_channel.id, "play", identity_key))
+        self.identity_key = identity_key
 
 
 class ChatSpeech:
@@ -70,6 +70,7 @@ class ChatSpeech:
         self.background = BackgroundTasks('chat-speech')
         self.tasks = self.background.tasks
         self.events = WeakKeyDictionary()
+        self.broadcast_channels = set()
 
     def cancel(self):
         self.background.cancel()
@@ -93,10 +94,11 @@ class ChatSpeech:
         return ChatSpeechView(member, voice_channel, model,
                               identity_key=get_identity(getattr(self.chat, 'bot', None)).key)
 
-    def muted(self, channel_id: int) -> bool:
-        return self.chat.state.execute(
+    def muted(self, channel_id: int, *, voice_trigger=False) -> bool:
+        explicitly_muted = self.chat.state.execute(
             "SELECT 1 FROM speech_mutes WHERE channel_id = ? AND expires_at > ?", (channel_id, self.clock()),
         ).fetchone() is not None
+        return explicitly_muted or (not voice_trigger and channel_id not in self.broadcast_channels)
 
     def set_muted(self, channel_id: int, muted: bool) -> None:
         now = self.clock()
@@ -105,9 +107,12 @@ class ChatSpeech:
             if muted:
                 self.chat.state.execute("INSERT INTO speech_mutes VALUES (?, ?)", (channel_id, now + SPEECH_MUTE_SECONDS))
         if muted:
+            self.broadcast_channels.discard(channel_id)
             for event, voice_channel_id in list(self.events.items()):
                 if voice_channel_id == channel_id:
                     event.set()
+        else:
+            self.broadcast_channels.add(channel_id)
 
     def start(self, view: ChatSpeechView | None, channel: discord.abc.Messageable, text: str) -> None:
         if self.background.closing or view is None or self.muted(view.voice_channel.id):
@@ -127,8 +132,10 @@ class ChatSpeech:
         if tts is None:
             return
         try:
+            tempo = getattr(view, 'tempo', 1.0)
             await tts.speak_from_chat(
                 view.requester, view.voice_channel, channel, text, view.cancelled, model=view.model,
+                **({'tempo': tempo} if tempo != 1.0 else {}),
             )
         except (RuntimeError, discord.DiscordException, OSError, TimeoutError) as exc:
             LOGGER.warning("%s chat TTS failed: %s", get_identity(self.chat.bot).name, type(exc).__name__)

@@ -9,7 +9,7 @@ import discord
 
 from bot.services.channel_silence import ChannelSilence
 from bot.services.chat_silence import (RejectConversationButton, reject_conversation,
-    register_rejection, rejection_view)
+    register_rejection)
 
 
 class RejectionControlTests(unittest.IsolatedAsyncioTestCase):
@@ -40,17 +40,6 @@ class RejectionControlTests(unittest.IsolatedAsyncioTestCase):
 
     def offer(self):
         register_rejection(self.one,self.source,10,context_snapshot={'prompt':'給其他人的話'})
-
-    async def test_text_only_proactive_has_persistent_button_and_keeps_speech_controls(self):
-        view = rejection_view(self.one,self.channel)
-        self.assertIsNone(view.timeout)
-        self.assertEqual(view.children[0].item.label,'不是和你講話!')
-        existing = discord.ui.View(timeout=None)
-        existing.add_item(discord.ui.Button(label='放送',custom_id='speech'))
-        self.assertIs(rejection_view(self.one,self.channel,existing=existing),existing)
-        self.assertEqual(len(existing.children),2)
-        rejection_view(self.one,self.channel,existing=existing)
-        self.assertEqual(len(existing.children),2)
 
     async def test_press_uses_existing_voice_mute_and_pauses_both_proactive_batches(self):
         self.offer()

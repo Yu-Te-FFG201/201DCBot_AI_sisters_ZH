@@ -29,6 +29,7 @@ TABLES = {
     'chat_familiarity': '接觸日誌', 'adaptive_persona': '長期性格',
     'adaptive_persona_tones': '個人情境語氣', 'adaptive_persona_signals': '性格反應訊號',
     'adaptive_persona_changes': '性格變動', 'adaptive_persona_promotions': '性格變動依據',
+    'chat_mood': '角色心情（最後保存狀態）', 'chat_mood_history': '心情事件與變化歷史',
     'watched_channels': '監看頻道', 'watch_profiles': '頻道模式',
     'speech_mutes': '朗讀靜音', 'requests': 'Gemini 用量',
     'chat_bot_contacts': 'Bot 接觸與限流', 'chat_memory_versions': '記憶版本',
@@ -46,9 +47,9 @@ CATEGORIES = (
     dict(key='people', label='人物與關係', description='人物稱呼、接觸日誌、好感度與每次變動的依據。', tables=(
         'chat_person_identities', 'chat_familiarity', 'chat_relationships', 'chat_relationship_changes',
         'chat_relationship_growth', 'chat_relationship_signals')),
-    dict(key='persona', label='性格與語氣', description='長期性格、面對個人的語氣，以及調整訊號與依據。', tables=(
+    dict(key='persona', label='性格、語氣與心情', description='長期性格、個人語氣、角色當下心情及其歷史。', tables=(
         'adaptive_persona', 'adaptive_persona_tones', 'adaptive_persona_signals',
-        'adaptive_persona_changes', 'adaptive_persona_promotions')),
+        'adaptive_persona_changes', 'adaptive_persona_promotions', 'chat_mood', 'chat_mood_history')),
     dict(key='stickers', label='貼圖理解', description='401 與 2501 共用的靜態貼圖語意與群內用法。', tables=(
         'chat_assets', 'chat_asset_meanings')),
     dict(key='conversation', label='主動接話', description='頻道監看、姊妹對談、朗讀與其他 Bot 的互動限制。', tables=(

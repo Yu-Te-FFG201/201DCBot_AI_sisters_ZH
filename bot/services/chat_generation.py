@@ -73,7 +73,7 @@ class ChatGeneration:
 
     async def answer(
         self, turn: dict, history: ChatHistory, context: str = "", event_request: EventRequest | None = None,
-        *, image: dict | None = None, high_resolution: bool = False,
+        *, image: dict | None = None, high_resolution: bool = False, defer_learning: bool = False,
     ) -> tuple[str, ChatHistory | None]:
         if event_request is not None:
             turn={**turn,'source_message_id':event_request.source_id,
@@ -112,7 +112,7 @@ class ChatGeneration:
             self.logger.warning("Gemini generation failed: %s", type(exc).__name__)
             return 'Gemini 的回覆格式異常，未能取得回答。問題已保留，可以直接回覆這則繼續。', None
         finally:
-            if event_request is not None:
+            if event_request is not None and not defer_learning:
                 self.chat.apply_event_request(event_request)
                 self.chat.episode_progress(
                     event_request.guild_id, event_request.channel_id, event_request.source_id, finish="direct",

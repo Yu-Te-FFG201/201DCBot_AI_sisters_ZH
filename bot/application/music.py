@@ -12,6 +12,9 @@ class MusicApplication:
 
     def append_track(self, guild, track):
         state = self.music.get_state(guild)
+        panels = getattr(self.music, 'panels', None)
+        if panels is not None:
+            panels.resume(guild)
         state.queue.append(track)
         return state
 
@@ -180,6 +183,9 @@ class MusicApplication:
         track = tracks.pop(index)
         state.queue = deque(tracks)
         if action == "remove":
+            panels = getattr(self.music, 'panels', None)
+            if panels is not None and state.current is None and not state.queue:
+                panels.finish(guild)
             return self.music.status_for_web(guild)
         if action != "play_now":
             raise ValueError("Unknown queue action.")

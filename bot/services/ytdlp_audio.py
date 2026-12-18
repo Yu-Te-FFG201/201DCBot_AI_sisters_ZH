@@ -6,6 +6,7 @@ from pathlib import Path
 import yt_dlp
 from yt_dlp.utils import DownloadError
 from bot.runtime.workers import run_blocking
+from bot.services.music_candidates import MusicCandidate, video_url
 
 
 DEFAULT_HEADERS = {
@@ -60,6 +61,31 @@ class YtdlpAudioResolver:
 
     async def resolve(self, query: str) -> AudioInfo:
         return await run_blocking('media', self._resolve_sync, query)
+
+    async def search_music(self, query: str, platform: str = 'youtube') -> tuple[MusicCandidate, ...]:
+        return await run_blocking('media', self._search_music_sync, query, platform)
+
+    def _search_music_sync(self, query: str, platform: str) -> tuple[MusicCandidate, ...]:
+        prefix = {'youtube': 'ytsearch', 'bilibili': 'bilisearch'}[platform]
+        options = {**self._base_options, 'extract_flat': 'in_playlist', 'skip_download': True,
+                   'socket_timeout': 8, 'extractor_retries': 0}
+        with yt_dlp.YoutubeDL(options) as ydl:
+            listing = ydl.extract_info(f'{prefix}8:{query}', download=False)
+        candidates = {}
+        for entry in (listing or {}).get('entries') or ():
+            if not isinstance(entry, dict) or entry.get('live_status') in {'is_live', 'is_upcoming'}:
+                continue
+            url = video_url(platform, str(entry.get('id') or ''))
+            title = entry.get('title')
+            if not url or not isinstance(title, str) or not title.strip():
+                continue
+            views = entry.get('view_count')
+            candidates.setdefault(url, MusicCandidate(
+                title[:200], url, str(entry.get('uploader') or entry.get('channel') or '')[:100],
+                str(entry.get('artist') or '')[:100], str(entry.get('track') or '')[:160],
+                views if type(views) is int and views >= 0 else None,
+            ))
+        return tuple(candidates.values())
 
     def _resolve_sync(self, query: str) -> AudioInfo:
         last_error: DownloadError | None = None

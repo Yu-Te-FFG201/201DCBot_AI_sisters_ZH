@@ -6,6 +6,7 @@ from bot.services.chat_text import eligible_watch_profile_text
 from bot.services.chat_config import WATCH_PROFILES, SPEAKER_HEADER, CHAT_BUBBLE_SEPARATOR
 from bot.services.gemini_output import GeminiEmptyResponse, GeminiInvalidResponse
 from bot.services.gemini_request import PreparedGeneration
+from bot.services.chat_mood import SPEECH_TEMPOS
 
 
 class GeminiResponseDecoder:
@@ -100,6 +101,15 @@ class GeminiResponseDecoder:
         if not answer.replace(CHAT_BUBBLE_SEPARATOR, "").strip():
             self.outputs.record(request_id,'empty',payload,'empty_cleaned')
             raise GeminiEmptyResponse('empty_cleaned')
+        if (event_request is not None and getattr(prepared, 'learn_mood', False)
+                and event_request.requested_profile is None and answer.upper().rstrip('.。') != 'SKIP'):
+            event_request.mood_update = structured.get('mood_update')
+            style = structured.get('speech_style')
+            if isinstance(style, str) and style in SPEECH_TEMPOS:
+                event_request.speech_style = style
+            sticker = structured.get('mood_sticker_id')
+            if isinstance(sticker, str) and any(item['id'] == sticker for item in event_request.mood_stickers):
+                event_request.mood_sticker_id = sticker
         self.outputs.record(request_id,'skip' if answer.upper().rstrip('.。')=='SKIP' else 'answer',payload)
         return answer
 

@@ -36,7 +36,8 @@ CHAT = (
     ("/ask message:<文字> [fresh]", "和這台 Bot 聊天；可選擇開啟新對話。"),
     ("/chatwatch action:start", "在目前聊天室開啟主動接話。`action:status` 查看，`action:stop` 關閉；`action:judge` 可調整判斷模式。需要「管理頻道」。"),
     ("/chatmodel [mode]", "按頻道選擇 OpenAI、Gemini 或 DeepSeek；`mode:auto` 恢復預設，`mode:status` 查看。切換需要「管理頻道」。"),
-    ("/chatvoice action:<start/status/stop> [mode]", "邀請 Bot 在語音頻道的內建聊天室接你的文字，並以 TTS 回覆；不收聽語音。"),
+    ("/chatvoice action:<start/status/stop> [mode]", "邀請 Bot 在語音頻道的內建聊天室接你的文字；AI 聊天預設靜音，不收聽語音。"),
+    ("訊息右鍵／長按 → 應用程式", "在機器人回覆上選擇靜音、恢復放送或不是和你講話!。語音喚醒可朗讀回覆，手動靜音仍有效。"),
     ("/geminiquota", "查看模型用量與主動接話額度。"),
 )
 MEMORY = (

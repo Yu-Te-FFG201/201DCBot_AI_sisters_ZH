@@ -55,8 +55,9 @@ class SpeechActivity:
 
 
 class ActivitySink(voice_recv.AudioSink):
-    def __init__(self, activity, destination=None):
+    def __init__(self, activity, destination=None, observer=None):
         self.activity = activity
+        self.observer = observer
         super().__init__(destination)
 
     def wants_opus(self):
@@ -64,6 +65,8 @@ class ActivitySink(voice_recv.AudioSink):
 
     def write(self, user, data):
         self.activity.feed(user, data.pcm)
+        if self.observer is not None:
+            self.observer(user, data)
         if self.child is not None:
             self.child.write(user, data)
 

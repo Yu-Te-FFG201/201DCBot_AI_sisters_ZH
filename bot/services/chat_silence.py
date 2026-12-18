@@ -29,28 +29,28 @@ def responses_allowed(chat, guild_id, channel_id, token=None):
     )
 
 
-def rejection_view(chat, channel, source_message_id=None, trigger_kind='proactive',
-                   context_snapshot=None, existing=None):
-    if silence_service(chat) is None:
-        return existing
-    view = existing if existing is not None else discord.ui.View(timeout=None)
-    if not any(isinstance(item, RejectConversationButton) for item in view.children):
-        view.add_item(RejectConversationButton(chat.identity.key, channel.id))
-    return view
-
-
 async def send_chat_response(chat, send, *args, channel, source_message_id=None,
                              trigger_kind='chat_reply', context_snapshot=None, view=None, **kwargs):
-    """Every human-facing AI reply uses the same controls and durable binding.
+    """Send a plain reply and retain its durable context-menu binding.
 
     The destination is explicit: a TTS voice channel may differ from the text
     channel where the answer and its rejection button are displayed.
     """
     from bot.services.round_runtime import timed_send
-    controls = rejection_view(chat, channel, source_message_id, trigger_kind,
-                              context_snapshot, existing=view)
-    reply = await timed_send(send, *args, view=controls, **kwargs)
-    register_rejection(chat, reply, source_message_id, trigger_kind, context_snapshot)
+    try:
+        reply = await timed_send(send, *args, view=None, **kwargs)
+    except discord.HTTPException as exc:
+        # A guild sticker can be removed or disabled after the LLM selected it.
+        # Discord has explicitly rejected this send, so retry the text once.
+        if 'stickers' not in kwargs or exc.status not in (400, 403):
+            raise
+        kwargs.pop('stickers')
+        reply = await timed_send(send, *args, view=None, **kwargs)
+    snapshot = dict(context_snapshot or {})
+    voice = getattr(view, 'voice_channel', None)
+    if type(getattr(voice, 'id', None)) is int:
+        snapshot['speech_channel_id'] = voice.id
+    register_rejection(chat, reply, source_message_id, trigger_kind, snapshot)
     return reply
 
 
@@ -92,9 +92,35 @@ def speech_channel_id(message, identity_key):
     return None
 
 
-async def reject_conversation(interaction, identity_key, channel_id):
+def offered_voice_channel(message, identity_key, offered):
+    snapshot = offered.get('context_snapshot') if offered else None
+    bound = snapshot.get('speech_channel_id') if isinstance(snapshot, dict) else None
+    return bound if type(bound) is int else speech_channel_id(message, identity_key)
+
+
+async def message_speech_control(interaction, message, action):
+    chat = interaction.client.get_cog('GeminiChat')
+    service = silence_service(chat)
+    offered = service.offered(message.id) if service else None
     guild = interaction.guild
-    message = interaction.message
+    identity = chat.identity if chat else None
+    if (not guild or not identity or not offered or interaction.user.bot
+            or offered['guild_id'] != guild.id or offered['channel_id'] != interaction.channel_id
+            or offered['bot_identity'] != identity.key or message.author.id != interaction.client.user.id):
+        await interaction.response.send_message('請選擇此機器人的聊天回覆。', ephemeral=True)
+        return
+    voice = getattr(getattr(interaction.user, 'voice', None), 'channel', None)
+    bound = offered_voice_channel(message, identity.key, offered)
+    if not isinstance(voice, discord.VoiceChannel) or (bound is not None and voice.id != bound):
+        await interaction.response.send_message('請先加入該語音頻道。', ephemeral=True)
+        return
+    chat.set_speech_muted(voice.id, action == 'mute')
+    await interaction.response.send_message('已靜音。' if action == 'mute' else '已恢復放送。', ephemeral=True)
+
+
+async def reject_conversation(interaction, identity_key, channel_id, *, message=None):
+    guild = interaction.guild
+    message = message if message is not None else interaction.message
     client = interaction.client
     chat = client.get_cog('GeminiChat')
     service = silence_service(chat) if chat is not None else None
@@ -118,7 +144,7 @@ async def reject_conversation(interaction, identity_key, channel_id):
     if event.duplicate:
         await interaction.response.defer()
         return
-    voice_channel_id = speech_channel_id(message, identity_key)
+    voice_channel_id = offered_voice_channel(message, identity_key, offered)
     if voice_channel_id is not None and isinstance(guild.get_channel(voice_channel_id), discord.VoiceChannel):
         try:
             chat.set_speech_muted(voice_channel_id, True)
@@ -143,7 +169,7 @@ async def reject_conversation(interaction, identity_key, channel_id):
         'user_id': member.id, 'reply_message_id': message.id, 'interaction_id': interaction.id},
         separators=(',', ':')))
     try:
-        await interaction.response.send_message(text, allowed_mentions=discord.AllowedMentions.none())
+        await interaction.response.send_message(text, allowed_mentions=discord.AllowedMentions.none(), ephemeral=True)
     finally:
         try:
             await message.delete()

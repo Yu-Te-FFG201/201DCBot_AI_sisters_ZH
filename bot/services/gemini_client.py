@@ -37,10 +37,11 @@ REQUEST_BUDGETS = {
 
 class GeminiClient:
     def __init__(self, api_key: str | list[KeySpec], store: ConversationStore, persona, relationships, *,
-                 clock=time, identity: ChatIdentity | None = None):
+                 clock=time, identity: ChatIdentity | None = None, mood=None):
         self.store = store
         self.persona = persona
         self.relationships = relationships
+        self.mood = mood
         self.identity = identity or get_identity()
         self.clock = clock
         self.monotonic = monotonic
@@ -130,10 +131,12 @@ class GeminiClient:
         self, messages: ChatHistory, *, request_mode: int = 0, context: str = "", first_invited: bool = False,
         event_request: EventRequest | None = None, idle_voice: bool = False,
         image: dict | None = None, high_resolution: bool = False, provider_mode: str = "auto",
+        music_plan: str | None = None,
     ) -> str:
-        prepared = GeminiRequestBuilder(self.persona, self.relationships, identity=self.identity).build(
+        prepared = GeminiRequestBuilder(self.persona, self.relationships, identity=self.identity, mood=self.mood).build(
             messages, request_mode=request_mode, context=context, first_invited=first_invited,
             event_request=event_request, idle_voice=idle_voice, image=image, high_resolution=high_resolution,
+            music_plan=music_plan,
         )
         mode = self.effective_mode(provider_mode)
         if mode == 'deepseek':

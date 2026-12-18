@@ -73,8 +73,9 @@ class DeepSeekFallback:
         request.persona_learning=False
         for name in ('food_image_observation','mutations','memory_updates','persona_update','relationship_update','tone_update',
                      'experience_update','consolidation_update','requested_profile','episode_event_id',
-                     'sibling_consultation'):
+                     'sibling_consultation','mood_update','mood_sticker_id'):
             setattr(request,name,None)
+        request.speech_style = 'normal'
 
     def unavailable(self):
         if not self.enabled:return 'DeepSeek 尚未設定或已停用。'
@@ -205,7 +206,7 @@ class DeepSeekFallback:
                     proposal=copy(event_request) if event_request is not None else None
                     answer=GeminiResponseDecoder(self).decode({'candidates':[{'content':{'parts':[{'text':text}]}}]},ident,prepared,proposal)
                     if event_request is not None:event_request.__dict__.update(proposal.__dict__)
-            if answer.upper().rstrip('.。')=='SKIP':return answer
+            if getattr(prepared, 'music_plan', False) or answer.upper().rstrip('.。')=='SKIP':return answer
             answer=answer.removesuffix(FALLBACK_NOTE).rstrip()
             if len(answer)>1870:answer=answer[:1869]+'…'
             return answer+'\n\n'+FALLBACK_NOTE

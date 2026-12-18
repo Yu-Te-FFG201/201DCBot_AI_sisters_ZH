@@ -28,6 +28,8 @@ class MemoryInspector:
         app.router.add_get('/memory.js', self.script)
         app.router.add_get('/memory.css', self.styles)
         app.router.add_get('/api/memory', self.data)
+        app.router.add_get('/api/memory/mood', self.routes.mood)
+        app.router.add_get('/memory-mood.js', self.mood_script)
 
     async def page(self, request):
         return await self.routes.page(request)
@@ -37,6 +39,9 @@ class MemoryInspector:
 
     async def styles(self, request):
         return await self.routes.styles(request)
+
+    async def mood_script(self, request):
+        return web.FileResponse(STATIC / 'memory-mood.js', headers={'Cache-Control':'no-store'})
 
     async def data(self, request):
         return await self.routes.data(request)

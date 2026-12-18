@@ -2,11 +2,76 @@
 import json
 from pathlib import Path
 import sqlite3
+from contextlib import closing
+from time import time
 from bot.application.memory_catalog import TABLES, CATEGORIES, TABLE_CATEGORIES
+from bot.services.chat_mood import (
+    EMOTIONS, CAUSES, TARGETS, PROFILES, EMOTION_HALF_LIFE, HISTORY_LIMIT, snapshot,
+)
 
 class MemoryInspection:
     def __init__(self, inspector):
         self.inspector = inspector
+
+    def read_mood(self, role, guild, hours, guild_ids, *, database=None):
+        """Lightweight read-only endpoint for the live affect charts."""
+        profile = PROFILES[role]
+        now = time()
+        start = now - hours*3600
+        path = Path(database or self.inspector.database).resolve()
+        with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True, timeout=3)) as c:
+            c.row_factory = sqlite3.Row
+            c.execute('PRAGMA query_only=ON')
+            c.execute('BEGIN')
+            available = {row[0] for row in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            guilds = set(guild_ids)
+            for table in ('chat_mood', 'chat_turns', 'chat_familiarity', 'adaptive_persona'):
+                if table in available:
+                    guilds.update(row[0] for row in c.execute(
+                        f'SELECT DISTINCT guild_id FROM "{table}" WHERE guild_id IS NOT NULL AND guild_id>0'))
+            if guild and guild not in guilds:
+                raise ValueError('未知伺服器')
+            selected = guild or (min(guilds) if guilds else None)
+            row = None
+            history = []
+            truncated = False
+            anchor = None
+            if selected is not None and 'chat_mood' in available:
+                row = c.execute('SELECT valence,arousal,emotion,intensity,cause,updated_at '
+                                'FROM chat_mood WHERE guild_id=?', (selected,)).fetchone()
+            if selected is not None and 'chat_mood_history' in available:
+                recent = c.execute(
+                    'SELECT * FROM chat_mood_history WHERE guild_id=? AND recorded_at>=? '
+                    'ORDER BY recorded_at DESC,id DESC LIMIT ?',
+                    (selected,start,HISTORY_LIMIT+1),
+                ).fetchall()
+                truncated = len(recent)>HISTORY_LIMIT
+                history = [dict(event) for event in reversed(recent[:HISTORY_LIMIT])]
+                if not truncated:
+                    previous = c.execute('SELECT valence,arousal,recorded_at FROM chat_mood_history '
+                                         'WHERE guild_id=? AND recorded_at<? ORDER BY recorded_at DESC,id DESC LIMIT 1',
+                                         (selected,start)).fetchone()
+                    if previous:
+                        anchor = dict(previous)
+                for event in history:
+                    for key in ('guild_id','source_channel_id','source_message_id','reply_id','user_id'):
+                        event[key] = str(event[key])
+                    event['emotion_label'] = EMOTIONS[event['emotion']][0]
+                    event['cause_label'] = CAUSES[event['cause']]
+                    event['target_label'] = TARGETS[event['target']]
+            if not history and anchor is None and row is not None:
+                anchor = dict(valence=row[0], arousal=row[1], recorded_at=row[5])
+            return dict(
+                guild_id=str(selected) if selected is not None else None,
+                guild_ids=[str(value) for value in sorted(guilds)],
+                state=snapshot(row,profile,now),
+                saved=dict(valence=row[0],arousal=row[1],emotion=row[2],intensity=row[3],
+                           cause=row[4],updated_at=row[5]) if row is not None else None,
+                history=history, anchor=anchor, truncated=truncated, start=start, now=now,
+                valence_half_life=profile.valence_half_life, arousal_half_life=profile.arousal_half_life,
+                emotion_half_life=EMOTION_HALF_LIFE, emotions={key: value[0] for key,value in EMOTIONS.items()},
+                causes=CAUSES,
+            )
 
     def read(self, table, page, search, guild, user, *, database=None):
         # A separate OS-enforced read-only connection: never use the live writer.

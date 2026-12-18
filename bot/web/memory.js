@@ -16,6 +16,9 @@ Object.assign(labels,{quote:'真人原話',eligibility:'整理依據',candidate_
  round_key:'不同對話輪',source_channels:'來源權限依賴',fact_hash:'忘記內容的雜湊',
  term_hashes:'相似內容的雜湊標記',blocked_at:'忘記界線時間'});
 times.add('blocked_at');
+Object.assign(labels,{valence:'愉悅度 V',arousal:'喚起度 A',valence_before:'事件前愉悅度',
+ arousal_before:'事件前喚起度',emotion:'瞬間情緒',cause:'情緒原因',intensity:'情緒強度',
+ reply_id:'實際回覆 ID'});
 function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(cls)e.className=cls;return e;}
 function date(v){return v==null?'無期限／無紀錄':new Date(Number(v)*1000).toLocaleString('zh-TW',{hour12:false});}
 function name(id){return state?.entities?.[id]||state?.names?.[id]||id;}
@@ -92,7 +95,7 @@ async function load(){
   const guilds=new Set(data.members.map(m=>m.guild_id));for(const r of data.rows||[])if(r.guild_id)guilds.add(r.guild_id);
   options('guild',[...guilds].map(id=>[id,name(id)]));
   options('user',data.members.filter(m=>!$('guild').value||m.guild_id===$('guild').value).map(m=>[m.user_id,name(m.user_id)]).filter((v,i,a)=>a.findIndex(x=>x[0]===v[0])===i));
-  $('updated').textContent='讀取時間：'+new Date().toLocaleString('zh-TW')+' · 資料不會自動重新整理';
+  $('updated').textContent='記憶資料讀取時間：'+new Date().toLocaleString('zh-TW')+' · 心情圖獨立即時更新';
   renderNavigation(data);
   $('relationships').replaceChildren();for(const m of data.members.filter(m=>(!$('guild').value||m.guild_id===$('guild').value)&&(!$('user').value||m.user_id===$('user').value))){const tr=el('tr'),td=el('td'),b=el('button',name(m.user_id));b.onclick=()=>{$('user').value=m.user_id;page=1;load();};td.append(b,el('small',m.user_id));tr.append(td,el('td',m.score+' / 100'),el('td',m.exchanges),el('td',date(m.last_contact)));$('relationships').append(tr);}
   if(!table)return;

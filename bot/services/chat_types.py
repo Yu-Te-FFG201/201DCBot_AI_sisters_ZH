@@ -93,4 +93,9 @@ class EventRequest:
     visual_channels: tuple = ()
     sibling_consultation_enabled: bool = False
     sibling_consultation: dict | None = None
+    mood_source_text: str | None = None
+    mood_update: dict | None = None
+    speech_style: str = 'normal'
+    mood_stickers: list[dict] = field(default_factory=list)
+    mood_sticker_id: str | None = None
 
