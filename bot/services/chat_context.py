@@ -41,7 +41,8 @@ class ChatContext:
         entries=self.chat.visible_personal_entries(guild_id,user_id,member=member,destination=destination) if include_memories else []
         if personal_snapshot is not None and include_memories:
             personal_snapshot.update(self.chat.long_memory_snapshot(guild_id,user_id,entries))
-        memories=[entry.fact for entry in entries]
+        memories=[(entry.fact if self.chat.personal_memory.confidence.details(guild_id,user_id,entry.fact)["status"] == "trusted"
+                   else "[待審核，僅供詢問確認] " + entry.fact) for entry in entries]
         if memories:
             sections.append("這位發話者已儲存的記憶：\n" + "\n".join(memories))
         profile = self.chat.familiarity.profile(guild_id, user_id)

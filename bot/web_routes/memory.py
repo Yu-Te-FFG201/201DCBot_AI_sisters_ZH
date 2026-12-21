@@ -1,5 +1,7 @@
 """Memory inspection HTTP adapter; no write operations are exposed."""
 import sqlite3
+import hmac
+import os
 from pathlib import Path
 from aiohttp import web
 from bot.services.chat_identity import IDENTITIES, discord_address
@@ -62,6 +64,30 @@ class MemoryRoutes:
             return web.json_response({'error':'暫時無法讀取心情資料。'}, status=503,
                                      headers={'Cache-Control':'no-store'})
 
+    async def review(self, request):
+        token = os.getenv("MEMORY_ADMIN_TOKEN", "")
+        supplied = request.headers.get("X-Memory-Admin", "")
+        if not token or not hmac.compare_digest(token.encode(), supplied.encode()):
+            return web.json_response({"error": "需要管理者金鑰"}, status=403)
+        try:
+            body = await request.json()
+            role = body["bot"]
+            bot, _ = self.inspector.sources[role]
+            guild, user = int(body["guild_id"]), int(body["user_id"])
+            fact, status, note = body["fact"], body["status"], body.get("note", "")
+            if not (0 < guild < 2**63 and 0 < user < 2**63 and isinstance(fact,str)
+                    and 0 < len(fact) <= 160 and isinstance(status,str) and isinstance(note,str)):
+                raise ValueError("無效的記憶資料")
+            chat = bot.get_cog("GeminiChat")
+            if chat is None:
+                return web.json_response({"error": "聊天服務尚未就緒"}, status=503)
+            chat.personal_memory.review(guild,user,fact,status,note)
+            return web.json_response({"ok": True}, headers={"Cache-Control":"no-store"})
+        except (KeyError, AttributeError, TypeError, ValueError):
+            return web.json_response({"error": "無效的記憶裁決"}, status=400)
+        except sqlite3.Error:
+            return web.json_response({"error": "記憶資料庫暫時無法寫入"}, status=503)
+
     async def data(self, request):
         try:
             role = request.query.get('bot', 'i401')
@@ -77,6 +103,15 @@ class MemoryRoutes:
             user = request.query.get('user', '')
             labels = self.bot_labels(role, guild)
             result = await run_blocking('inspection', self.inspector.read, table, page, search, guild, user, database=database)
+            if table == 'chat_memories':
+                chat = getattr(selected_bot, 'get_cog', lambda _: None)('GeminiChat')
+                for row in result.get('rows', []):
+                    if chat is not None:
+                        review = chat.personal_memory.confidence.details(int(row['guild_id']),int(row['user_id']),row['fact'])
+                    else:
+                        review = dict(score=40,status='pending',basis='等待來源審核',note='')
+                    row['review'] = review
+                result['review_enabled'] = bool(os.getenv('MEMORY_ADMIN_TOKEN')) and chat is not None
             result.update(labels)
             result['shared_catalog'] = self.inspector.shared_database is not None
             result['shared_people'] = self.inspector.people_database is not None

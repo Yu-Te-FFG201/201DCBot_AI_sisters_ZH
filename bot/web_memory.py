@@ -28,6 +28,7 @@ class MemoryInspector:
         app.router.add_get('/memory.js', self.script)
         app.router.add_get('/memory.css', self.styles)
         app.router.add_get('/api/memory', self.data)
+        app.router.add_post('/api/memory/review', self.routes.review)
         app.router.add_get('/api/memory/mood', self.routes.mood)
         app.router.add_get('/memory-mood.js', self.mood_script)
 

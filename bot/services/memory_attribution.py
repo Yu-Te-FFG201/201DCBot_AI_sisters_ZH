@@ -20,7 +20,7 @@ MEMORY_ATTRIBUTION_INSTRUCTION = (
     "台灣口語常省略我：『平常都喝無糖』『最愛茄子蛋』『最近在學 Python』可明確視為本人自述；"
     "不可把『他平常喝無糖』『我朋友喜歡』『你記得我喜歡什麼？』『假如我喜歡』『我說他喜歡』當本人的新事實。"
     "不要裁掉原句的他人主詞、引號或疑問／假設條件來湊證據。歸屬不明就不要儲存。"
-    "rank／delete 沿用已提供記憶，subject 填 unknown，不據此新增內容。"
+    "rank／delete 沿用已提供記憶，不據此新增內容；rank 審核可信度時填逐字 evidence 及 confidence，明確本人確認填 self／statement，矛盾或疑點填 low／medium。"
 )
 
 _CLAUSE_BOUNDARY = re.compile(r"[\n。！？!?；;，,]")

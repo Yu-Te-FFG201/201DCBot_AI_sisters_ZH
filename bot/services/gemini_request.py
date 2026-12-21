@@ -150,7 +150,7 @@ class GeminiRequestBuilder:
         if learn_memory:
             instruction += policy(AUTO_MEMORY_INSTRUCTION)
             instruction += policy(MEMORY_ATTRIBUTION_INSTRUCTION)
-            context += "\n目前發話者自己的長期記憶：\n" + json.dumps(event_request.memory_context, ensure_ascii=False)
+            context += "\n目前發話者自己的長期記憶：trust=pending 僅供詢問確認；trusted 才可作為事實。若原文明確出現矛盾，用 rank 並填原文 evidence、confidence=low、reason；證據不足則 medium。若本人明確重新確認原記憶，rank、subject=self、speech_act=statement、confidence=high，並填原文 evidence。\n" + json.dumps(event_request.memory_context, ensure_ascii=False)
             memory_item = AUTO_MEMORY_SCHEMA['items']
             memory_schema = {**AUTO_MEMORY_SCHEMA, 'items': {
                 **memory_item, 'properties': {**memory_item['properties'], **MEMORY_ATTRIBUTION_PROPERTIES},

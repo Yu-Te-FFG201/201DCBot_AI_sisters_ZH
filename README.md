@@ -131,3 +131,7 @@ Bot 日誌寫入資料目錄內的 `logs/bot.log`（UTF-8）。第一次使用 U
 `/t` and `/tauto action:start` now offer `accent`: choose the experimental Taiwan Guoyu option to convert text into exaggerated near-homophone spellings while keeping your selected TTS voice and engine. Omit `accent` for original-text reading.
 
 For `/tauto action:start`, the selected accent applies to subsequent messages for that user until the subscription is changed or stopped. See [usage, rules, and research](docs/taiwan-guoyu-experiment.md). Install the updated requirements before restarting.
+
+### v0.1.13
+
+長期記憶新增證據分數、AI 審核狀態及雙 Bot 共用管理裁決。於記憶檢查室查看與設定，人工寫入需 `MEMORY_ADMIN_TOKEN`。詳見 [記憶可信度](docs/memory-confidence.md)。

@@ -242,6 +242,7 @@ class ChatLearning:
         request.memory_context = tuple({
             "fact": entry.fact, "priority": entry.priority, "reason": entry.reason,
             "pinned": entry.pinned, "reviewed_at": entry.reviewed_at, "expires_at": entry.expires_at,
+            "trust": self.chat.personal_memory.confidence.details(request.guild_id,user_id,entry.fact)["status"],
         } for entry in entries)
         request.memory_revision = self.chat.memory_revision(request.guild_id, user_id)
         if member is not None:
@@ -372,6 +373,8 @@ class ChatLearning:
         fact = " ".join(fact.split())
         if not 1 <= len(fact) <= MEMORY_LENGTH:
             return f"每條記憶請輸入 1 至 {MEMORY_LENGTH} 個字。"
+        if self.chat.personal_memory.confidence.blocked(guild_id,user_id,fact):
+            return "這條記憶已被管理者判定不可信。"
         if not self.chat.personal_memory.save_manual(guild_id, user_id, fact):
             return "固定記憶已達 12 條，請先整理後再儲存。"
         return "已儲存並固定這條長期記憶。"

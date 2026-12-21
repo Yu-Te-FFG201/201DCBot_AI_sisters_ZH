@@ -103,7 +103,7 @@ async function load(){
   $('title').textContent=(data.catalog.find(x=>x.table===table)?.label||table)+(shared?'（'+data.bots.map(bot=>bot.name).join('／')+' 共用）':'');$('count').textContent=data.count+' 筆';
   $('filter-note').textContent=data.unsupported_filters.length?'此分類沒有 '+data.unsupported_filters.join('、')+' 欄位，該條件不適用。':'';
   $('records').replaceChildren();if(!data.rows.length)$('records').append(el('p','此條件下沒有紀錄。','muted'));
-  for(const [i,row] of data.rows.entries()){const article=el('article');article.append(el('h3','紀錄 '+((page-1)*25+i+1)));const dl=el('dl');for(const key of data.columns){dl.append(el('dt',labels[key]||key));const dd=el('dd');renderValue(dd,key,row[key]);dl.append(dd);}article.append(dl);$('records').append(article);}
+  for(const [i,row] of data.rows.entries()){const article=el('article');article.append(el('h3','紀錄 '+((page-1)*25+i+1)));const dl=el('dl');for(const key of data.columns){dl.append(el('dt',labels[key]||key));const dd=el('dd');renderValue(dd,key,row[key]);dl.append(dd);}article.append(dl);if(table==='chat_memories')renderReview(article,row,data);$('records').append(article);}
   const pages=Math.max(1,Math.ceil(data.count/25));$('page').textContent=page+' / '+pages+' 頁';$('prev').disabled=page<=1;$('next').disabled=page>=pages;
  }catch(e){if(seq===serial){
   state=null;
@@ -112,6 +112,32 @@ async function load(){
   message(e.message);
  }}
  finally{if(seq===serial)$('workspace').setAttribute('aria-busy','false');}
+}
+function renderReview(article,row,data){
+ const review=row.review;if(!review)return;
+ const statuses={pending:'待審核',doubtful:'存疑',trusted:'可信',rejected:'不可信'};
+ const block=el('div',undefined,'review');
+ block.append(el('strong',`${statuses[review.status]} · 證據分數 ${review.score} / 100`),el('p',review.basis));
+ if(review.note)block.append(el('p','管理者註解：'+review.note));
+ if(data.review_enabled){
+  const select=el('select');select.setAttribute('aria-label','人工裁決');
+  for(const [value,label] of Object.entries({...statuses,automatic:'恢復 AI 自動判斷'})){
+   const option=el('option',label);option.value=value;select.append(option);
+  }
+  select.value=review.status;
+  const note=el('input');note.placeholder='管理者註解';note.maxLength=500;note.value=review.note;
+  const password=el('input');password.type='password';password.placeholder='管理者金鑰';password.autocomplete='off';
+  const button=el('button','儲存裁決');button.onclick=async()=>{
+   const token=password.value;if(!token){message('請輸入管理者金鑰');return;}
+   password.value='';
+   button.disabled=true;
+   try{
+    const response=await fetch('/api/memory/review',{method:'POST',headers:{'Content-Type':'application/json','X-Memory-Admin':token},body:JSON.stringify({bot:data.bot.key,guild_id:row.guild_id,user_id:row.user_id,fact:row.fact,status:select.value,note:note.value})});
+    const result=await response.json();if(!response.ok)throw Error(result.error||'裁決失敗');load();
+   }catch(e){message(e.message);}finally{button.disabled=false;}
+  };block.append(select,note,password,button);
+ } else block.append(el('small','管理裁決功能需設定 MEMORY_ADMIN_TOKEN。'));
+ article.append(block);
 }
 function renderValue(dd,key,value){
  if(value==null){dd.textContent='—';return;}

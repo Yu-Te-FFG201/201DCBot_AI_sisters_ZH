@@ -234,6 +234,11 @@ class PersistentRecall:
         for document,vector in zip(pending,vectors):
             self.index.set_embedding(document.id,document.content_hash,model.model_signature,vector)
 
+    def review_allows(self, document):
+        confidence = self.chat.personal_memory.confidence
+        return not any(confidence.blocked(document.guild_id, document.user_id, text)
+                       for text in [document.text, *(source.evidence for source in document.sources)])
+
     async def prepare(self,request,member,destination):
         guild=getattr(member,'guild',None)
         if guild is None:
@@ -242,7 +247,7 @@ class PersistentRecall:
         request.recall_enabled=True
         request.recall_member=member
         request.recall_epoch=self.index.epoch(guild.id,member.id)
-        documents=self.index.candidates(guild.id,member.id,guild=guild,member=member,destination=destination)
+        documents=[doc for doc in self.index.candidates(guild.id,member.id,guild=guild,member=member,destination=destination) if self.review_allows(doc)]
         if not documents:
             return
         model=self.chat.semantic_history
@@ -258,7 +263,7 @@ class PersistentRecall:
                     scores=await run_blocking('semantic',model.scores,request.source_text,[d.text for d in documents])
         except Exception:
             LOGGER.exception('Persistent recall local embedding failed; using keyword fallback')
-        documents=self.index.candidates(guild.id,member.id,guild=guild,member=member,destination=destination)
+        documents=[doc for doc in self.index.candidates(guild.id,member.id,guild=guild,member=member,destination=destination) if self.review_allows(doc)]
         try:
             selected=await run_blocking('semantic',rank_documents,documents,request.source_text,
                 query_vector=vector,model_id=signature,semantic_scores=scores,now=self.clock(),limit=3)
@@ -286,7 +291,7 @@ class PersistentRecall:
             return False
         for document in request.recall_documents:
             current=self.index.get(document.id,guild_id=guild.id,user_id=user)
-            if current is None or current.content_hash!=document.content_hash:
+            if current is None or current.content_hash!=document.content_hash or not self.review_allows(current):
                 return False
             if not can_use_sources(guild,current.source_channel_ids,destination=destination,member=member):
                 return False

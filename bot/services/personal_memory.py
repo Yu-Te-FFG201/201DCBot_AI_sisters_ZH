@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from time import time
+from bot.services.memory_confidence import MemoryConfidence
 
 
 MEMORY_LENGTH = 160
@@ -33,6 +34,7 @@ class PersonalMemory:
     def __init__(self, connection: sqlite3.Connection, limit: int = 12) -> None:
         self.connection = connection
         self.limit = limit
+        self.confidence = MemoryConfidence(connection)
         connection.executescript("""
             CREATE TABLE IF NOT EXISTS chat_memories (
                 guild_id INTEGER NOT NULL,
@@ -101,6 +103,7 @@ class PersonalMemory:
 
     def _delete(self, guild_id: int, user_id: int, fact: str) -> None:
         scope = (guild_id, user_id, fact)
+        self.connection.execute("DELETE FROM memory_confidence WHERE guild_id=? AND user_id=? AND fact=?", scope)
         self.connection.execute(
             "DELETE FROM chat_memory_metadata WHERE guild_id = ? AND user_id = ? AND fact = ?", scope,
         )
@@ -137,7 +140,7 @@ class PersonalMemory:
 
     def save_manual(self, guild_id: int, user_id: int, fact: str) -> bool:
         fact = clean_text(fact, MEMORY_LENGTH)
-        if not fact:
+        if not fact or self.confidence.blocked(guild_id, user_id, fact):
             return False
         with self.connection:
             existing = self.entries(guild_id, user_id)
@@ -145,6 +148,8 @@ class PersonalMemory:
             if len(pinned) >= self.limit and fact not in {entry.fact for entry in pinned}:
                 return False
             self._write(guild_id, user_id, fact, 3, "使用者要求保留", True)
+            if fact not in {entry.fact for entry in existing}:
+                self.confidence.assess(guild_id, user_id, fact, 40, "使用者手動要求保留，等待證據")
             self._prune(guild_id, user_id)
             self._bump(guild_id, user_id)
         return True
@@ -170,10 +175,26 @@ class PersonalMemory:
                 action = item.get("action")
                 fact = clean_text(item.get("fact"), MEMORY_LENGTH)
                 reason = clean_text(item.get("reason"), REASON_LENGTH)
-                if not fact or not reason:
+                if not fact or not reason or self.confidence.blocked(guild_id, user_id, fact):
                     continue
                 if action in {"rank", "delete"}:
                     entry = current.get(fact)
+                    evidence = item.get("evidence")
+                    if (action == "rank" and fact in allowed and entry is not None
+                            and isinstance(evidence, str) and evidence.strip() and evidence.strip() in source_text
+                            and item.get("confidence") in {"medium", "low"}):
+                        score = 30 if item["confidence"] == "low" else 40
+                        self.confidence.assess(guild_id, user_id, fact, score, "AI 發現新原文疑點：" + reason)
+                        changed += 1
+                        continue
+                    if (action == "rank" and fact in allowed and entry is not None and item.get("confidence") == "high"
+                            and item.get("subject") == "self" and item.get("speech_act") == "statement"
+                            and isinstance(evidence, str) and evidence.strip() and evidence.strip() in source_text):
+                        from bot.services.memory_attribution import validate_candidate
+                        if validate_candidate({**item, "action": "save"}, source_text):
+                            self.confidence.assess(guild_id, user_id, fact, 75, "本人自述重新確認")
+                            changed += 1
+                            continue
                     if fact not in allowed or entry is None or entry.pinned:
                         continue
                     if action == "delete":
@@ -210,6 +231,8 @@ class PersonalMemory:
                     current.pop(old, None)
                     allowed.discard(old)
                 self._write(guild_id, user_id, fact, priority, reason, False)
+                if action == "save":
+                    self.confidence.assess(guild_id, user_id, fact, 75, "本人明確自述與逐字來源（40+25+10）")
                 current[fact] = MemoryEntry(fact, priority, reason, False, time(), None)
                 changed += 1
             if changed:
@@ -217,8 +240,17 @@ class PersonalMemory:
                 self._bump(guild_id, user_id)
         return changed
 
+    def review(self, guild_id, user_id, fact, status, note):
+        with self.connection:
+            if not self.connection.execute("SELECT 1 FROM chat_memories WHERE guild_id=? AND user_id=? AND fact=?",
+                                           (guild_id, user_id, fact)).fetchone():
+                raise ValueError("找不到記憶")
+            self.confidence.review(guild_id, user_id, fact, status, note)
+            self._bump(guild_id, user_id)
+
     def clear(self, guild_id: int, user_id: int) -> None:
         with self.connection:
+            self.connection.execute("DELETE FROM memory_confidence WHERE guild_id=? AND user_id=?", (guild_id, user_id))
             self.connection.execute(
                 "DELETE FROM chat_memory_metadata WHERE guild_id = ? AND user_id = ?", (guild_id, user_id),
             )

@@ -164,7 +164,7 @@ class MemoryConsolidation:
                     if not 3<=len(quote)<=160:continue
                     probe=dict(action='save',fact=quote,evidence=quote,subject='self',speech_act='statement',confidence='high')
                     if not validate_candidate(probe,raw):continue
-                    if _blocked(quote,document.observed_at,blocks):continue
+                    if _blocked(quote,document.observed_at,blocks) or self.personal_memory.confidence.blocked(guild_id,user_id,quote):continue
                     key=(round_key,quote)
                     if key in seen:continue
                     seen.add(key)
@@ -206,6 +206,7 @@ class MemoryConsolidation:
         priority=update.get('priority');evidence=update.get('evidence')
         candidate=next((c for c in candidates if c.candidate_id==update.get('candidate_id') and c.guild_id==guild_id and c.user_id==user_id),None)
         if (candidate is None or not fact or not reason or _sensitive(fact+reason)
+                or self.personal_memory.confidence.blocked(guild_id,user_id,fact)
                 or type(priority) is not int or priority not in {2,3} or update.get('confidence')!='high'
                 or not isinstance(evidence,list) or not 1<=len(evidence)<=3):return False
         if priority==3 and candidate.eligibility!='important' and not any(_IMPORTANT.search(s.quote) for s in candidate.supports):return False
@@ -215,7 +216,8 @@ class MemoryConsolidation:
             if not isinstance(item,dict) or type(item.get('message_id')) is not int or not isinstance(item.get('quote'),str):return False
             support=next((s for s in candidate.supports if s.message_id==item['message_id'] and s.quote==item['quote']),None)
             if support is None:return False
-            if _blocked(support.quote,support.observed_at,self._blocks(guild_id,user_id)):return False
+            if (_blocked(support.quote,support.observed_at,self._blocks(guild_id,user_id))
+                    or self.personal_memory.confidence.blocked(guild_id,user_id,support.quote)):return False
             document=active_documents.get(support.document_id) if active_documents is not None else validate_document(support.document_id)
             if (document is None or document.guild_id!=guild_id or document.user_id!=user_id
                     or document.content_hash!=support.content_hash or document.expires_at<=self.clock()
@@ -237,6 +239,8 @@ class MemoryConsolidation:
         with self.connection:
             if self.personal_memory.revision(guild_id,user_id)!=revision:return False
             self.personal_memory._write(guild_id,user_id,fact,priority,reason,False)
+            score = 85 if len(rounds) >= 2 else 75
+            self.personal_memory.confidence.assess(guild_id,user_id,fact,score,"本人自述與跨輪原文整理")
             self.personal_memory._prune(guild_id,user_id)
             entry=next((e for e in self.personal_memory.entries(guild_id,user_id) if e.fact==fact),None)
             if entry is None:return False
@@ -286,6 +290,8 @@ class MemoryConsolidation:
                 or member is not None and getattr(member,'id',None)!=user_id):return []
         result=[]
         for entry in self.personal_memory.entries(guild_id,user_id):
+            if self.personal_memory.confidence.details(guild_id,user_id,entry.fact)["status"] in {"rejected", "doubtful"}:
+                continue
             marker=self.connection.execute('SELECT 1 FROM chat_memory_consolidations WHERE guild_id=? AND user_id=? AND fact=?',
                                            (guild_id,user_id,entry.fact)).fetchone()
             if not marker or entry.pinned:
