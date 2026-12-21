@@ -118,7 +118,8 @@ class PersonAliasDeliveryTests(unittest.IsolatedAsyncioTestCase):
         await ChatReplies(chat).ask(interaction, '記住：學姐就是Rei')
         self.assertIn('Discord 頻道', interaction.response.send_message.await_args.args[0])
         chat.remember.assert_not_called()
-        chat.personal_memory = NS(save_manual=Mock(return_value=True))
+        chat.personal_memory = NS(save_manual=Mock(return_value=True),
+                                  confidence=NS(blocked=Mock(return_value=False)))
         learning = ChatLearning(chat)
         self.assertIn('Discord 頻道', learning.remember(1, 7, '學姐就是Rei'))
         chat.personal_memory.save_manual.assert_not_called()
