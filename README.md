@@ -134,4 +134,8 @@ For `/tauto action:start`, the selected accent applies to subsequent messages fo
 
 ### v0.1.13
 
-長期記憶新增證據分數、AI 審核狀態及雙 Bot 共用管理裁決。於記憶檢查室查看與設定，人工寫入需 `MEMORY_ADMIN_TOKEN`。詳見 [記憶可信度](docs/memory-confidence.md)。
+長期記憶新增證據分數、AI 審核狀態及雙 Bot 共用管理裁決。於記憶檢查室查看與設定，v0.1.13 的人工寫入需管理金鑰。詳見 [記憶可信度](docs/memory-confidence.md)。
+
+### v0.1.14
+
+人工裁決支援區域網路與本機直接操作，取消管理金鑰，寫入限直接區域網路與同來源請求。

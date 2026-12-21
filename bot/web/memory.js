@@ -126,17 +126,14 @@ function renderReview(article,row,data){
   }
   select.value=review.status;
   const note=el('input');note.placeholder='管理者註解';note.maxLength=500;note.value=review.note;
-  const password=el('input');password.type='password';password.placeholder='管理者金鑰';password.autocomplete='off';
   const button=el('button','儲存裁決');button.onclick=async()=>{
-   const token=password.value;if(!token){message('請輸入管理者金鑰');return;}
-   password.value='';
    button.disabled=true;
    try{
-    const response=await fetch('/api/memory/review',{method:'POST',headers:{'Content-Type':'application/json','X-Memory-Admin':token},body:JSON.stringify({bot:data.bot.key,guild_id:row.guild_id,user_id:row.user_id,fact:row.fact,status:select.value,note:note.value})});
+    const response=await fetch('/api/memory/review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bot:data.bot.key,guild_id:row.guild_id,user_id:row.user_id,fact:row.fact,status:select.value,note:note.value})});
     const result=await response.json();if(!response.ok)throw Error(result.error||'裁決失敗');load();
    }catch(e){message(e.message);}finally{button.disabled=false;}
-  };block.append(select,note,password,button);
- } else block.append(el('small','管理裁決功能需設定 MEMORY_ADMIN_TOKEN。'));
+  };block.append(select,note,button);
+ } else block.append(el('small','請從區域網路或本機直接開啟，並確認聊天服務已就緒。'));
  article.append(block);
 }
 function renderValue(dd,key,value){

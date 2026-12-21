@@ -42,11 +42,10 @@ class MemoryConfidenceTests(unittest.TestCase):
 
 
 class ReviewRouteTests(unittest.IsolatedAsyncioTestCase):
-    async def test_admin_token_required_and_review_saved(self):
+    async def test_direct_lan_review_requires_same_origin_and_json(self):
         from aiohttp import web
         from aiohttp.test_utils import TestClient, TestServer
         from types import SimpleNamespace
-        from unittest.mock import patch
         from bot.web_routes.memory import MemoryRoutes
         db = sqlite3.connect(':memory:')
         self.addCleanup(db.close)
@@ -58,7 +57,23 @@ class ReviewRouteTests(unittest.IsolatedAsyncioTestCase):
         app.router.add_post('/review', MemoryRoutes(inspector, static_dir=None).review)
         async with TestClient(TestServer(app)) as client:
             payload = dict(bot='i401', guild_id='1', user_id='2', fact='喜歡咖啡', status='rejected', note='玩笑')
-            with patch.dict('os.environ', {'MEMORY_ADMIN_TOKEN': 'test-only'}):
-                self.assertEqual((await client.post('/review', json=payload)).status, 403)
-                self.assertEqual((await client.post('/review', json=payload,headers={'X-Memory-Admin':'test-only'})).status, 200)
-                self.assertEqual(memory.confidence.details(1,2,'喜歡咖啡')['status'], 'rejected')
+            origin = str(client.make_url('/').origin())
+            self.assertEqual((await client.post('/review', json=payload)).status, 403)
+            self.assertEqual((await client.post('/review', json=payload, headers={'Origin':'https://example.com'})).status, 403)
+            self.assertEqual((await client.post('/review', json=payload, headers={'Origin':origin,'X-Forwarded-For':'192.168.1.2'})).status, 403)
+            self.assertEqual((await client.post('/review', data=payload, headers={'Origin':origin})).status, 403)
+            self.assertEqual(memory.confidence.details(1,2,'喜歡咖啡')['status'], 'pending')
+            self.assertEqual((await client.post('/review', json=payload, headers={'Origin':origin})).status, 200)
+            self.assertEqual(memory.confidence.details(1,2,'喜歡咖啡')['status'], 'rejected')
+
+    def test_lan_origin_checks_actual_peer_and_host(self):
+        from types import SimpleNamespace
+        from bot.web_routes.memory import is_direct_lan
+        for remote, host, expected in [("192.168.5.3", "192.168.5.9:40201", True),
+                                       ("10.6.0.3", "10.6.0.9:40201", True),
+                                       ("::1", "[::1]:40201", True),
+                                       ("127.0.0.1", "localhost:40201", True),
+                                       ("8.8.8.8", "192.168.5.9:40201", False),
+                                       ("127.0.0.1", "example.com", False)]:
+            with self.subTest(remote=remote, host=host):
+                self.assertEqual(is_direct_lan(SimpleNamespace(remote=remote, host=host, headers={})), expected)

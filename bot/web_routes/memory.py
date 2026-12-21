@@ -1,12 +1,42 @@
-"""Memory inspection HTTP adapter; no write operations are exposed."""
+"""Memory inspection and local-network review HTTP adapter."""
 import sqlite3
-import hmac
-import os
+from ipaddress import ip_address, ip_network
+from urllib.parse import urlsplit
 from pathlib import Path
 from aiohttp import web
 from bot.services.chat_identity import IDENTITIES, discord_address
 from bot.application.memory_catalog import TABLES
 from bot.runtime.workers import run_blocking, WorkerBusyError, WorkerClosedError
+
+LAN_NETWORKS = tuple(ip_network(value) for value in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7",
+))
+
+
+def is_lan_address(value):
+    try:
+        address = ip_address(value)
+    except (TypeError, ValueError):
+        return False
+    if getattr(address, "ipv4_mapped", None) is not None:
+        address = address.ipv4_mapped
+    return any(address in network for network in LAN_NETWORKS)
+
+
+def is_direct_lan(request):
+    # Do not authorize requests arriving through a reverse proxy or public hostname.
+    if any(name.lower() == "forwarded" or name.lower().startswith("x-forwarded-")
+           or name.lower() == "x-real-ip" for name in request.headers):
+        return False
+    try:
+        url = urlsplit("//" + request.host)
+        host = url.hostname
+        if url.username or url.password or url.path or url.query or url.fragment:
+            return False
+    except ValueError:
+        return False
+    return is_lan_address(request.remote) and (host == "localhost" or is_lan_address(host))
+
 
 class MemoryRoutes:
     def __init__(self, inspector, *, static_dir):
@@ -65,10 +95,11 @@ class MemoryRoutes:
                                      headers={'Cache-Control':'no-store'})
 
     async def review(self, request):
-        token = os.getenv("MEMORY_ADMIN_TOKEN", "")
-        supplied = request.headers.get("X-Memory-Admin", "")
-        if not token or not hmac.compare_digest(token.encode(), supplied.encode()):
-            return web.json_response({"error": "需要管理者金鑰"}, status=403)
+        if not is_direct_lan(request):
+            return web.json_response({"error": "請從區域網路或本機直接開啟記憶檢查室"}, status=403)
+        if (request.headers.get("Origin") != f"{request.scheme}://{request.host}"
+                or request.content_type != "application/json"):
+            return web.json_response({"error": "請從記憶檢查室送出同來源裁決"}, status=403)
         try:
             body = await request.json()
             role = body["bot"]
@@ -111,7 +142,7 @@ class MemoryRoutes:
                     else:
                         review = dict(score=40,status='pending',basis='等待來源審核',note='')
                     row['review'] = review
-                result['review_enabled'] = bool(os.getenv('MEMORY_ADMIN_TOKEN')) and chat is not None
+                result['review_enabled'] = is_direct_lan(request) and chat is not None
             result.update(labels)
             result['shared_catalog'] = self.inspector.shared_database is not None
             result['shared_people'] = self.inspector.people_database is not None
